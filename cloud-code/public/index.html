@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101114">
+  <meta name="description" content="Cloud Code - your personal AI chat workspace.">
+  <title>Cloud Code</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="auth-screen" class="auth-screen">
+    <section class="auth-card">
+      <div class="brand-mark">C</div>
+      <h1>Cloud Code</h1>
+      <p class="muted" id="auth-subtitle">Sign in to continue</p>
+
+      <div class="auth-tabs">
+        <button class="tab active" id="signin-tab" type="button">Sign in</button>
+        <button class="tab" id="signup-tab" type="button">Create account</button>
+      </div>
+
+      <form id="auth-form">
+        <label id="name-wrap" class="field hidden">
+          <span>Your name</span>
+          <input id="auth-name" type="text" autocomplete="name" maxlength="60" placeholder="Your name">
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input id="auth-email" type="email" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <div class="password-wrap">
+            <input id="auth-password" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters">
+            <button id="toggle-password" class="show-password" type="button">Show</button>
+          </div>
+        </label>
+        <button class="primary-btn full" id="auth-submit" type="submit">Sign in</button>
+      </form>
+      <button class="text-btn hidden" id="forgot-password" type="button">Forgot password?</button>
+      <p id="auth-message" class="message" role="status"></p>
+      <p class="fine-print">By continuing, you agree to use Cloud Code responsibly.</p>
+    </section>
+  </main>
+
+  <main id="app-screen" class="app hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="side-top">
+        <div class="brand"><span class="brand-mark small">C</span><strong>Cloud Code</strong></div>
+        <button id="close-sidebar" class="icon-btn mobile-only" aria-label="Close menu">×</button>
+      </div>
+      <button id="new-chat" class="new-chat">＋ <span>New chat</span></button>
+      <label class="search-box"><span>⌕</span><input id="chat-search" type="search" placeholder="Search chats"></label>
+      <div class="history-heading">YOUR CHATS</div>
+      <div id="chat-list" class="chat-list"></div>
+      <div class="side-bottom">
+        <div class="user-mini"><div id="avatar" class="avatar">U</div><div class="user-details"><strong id="side-name">User</strong><span id="side-email">email</span></div><button id="settings-open" class="icon-btn" aria-label="Settings">⚙</button></div>
+      </div>
+    </aside>
+
+    <section class="workspace">
+      <header class="topbar">
+        <button id="open-sidebar" class="icon-btn mobile-only" aria-label="Open menu">☰</button>
+        <div class="top-title" id="top-title">New chat</div>
+        <button id="top-settings" class="icon-btn desktop-settings" aria-label="Settings">⚙</button>
+      </header>
+
+      <section id="chat-area" class="chat-area">
+        <div id="welcome" class="welcome">
+          <div class="welcome-logo">C</div>
+          <h2>What are we building today?</h2>
+          <p>Start a conversation. AI features can be connected later.</p>
+          <div class="coming-soon"><span class="status-dot"></span> AI integration not connected yet</div>
+        </div>
+        <div id="messages" class="messages"></div>
+      </section>
+
+      <form id="composer" class="composer">
+        <textarea id="message-input" rows="1" maxlength="12000" placeholder="Message Cloud Code..." aria-label="Write a message"></textarea>
+        <div class="composer-bottom"><button id="model-select-btn" class="model-select-btn" type="button" aria-haspopup="dialog" aria-expanded="false"><span class="model-select-label">Model</span><span id="selected-model-name">Claude Sonnet 4.5</span><span class="chevron">⌄</span></button><button id="send-btn" class="send-btn" type="submit" aria-label="Send message">↑</button></div>
+      </form>
+      <p class="disclaimer">Cloud Code can make mistakes. Check important information.</p>
+    </section>
+  </main>
+
+  <div id="model-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="model-modal-title"><div class="modal-card model-card"><div class="modal-head"><div><h2 id="model-modal-title">Choose a model</h2><p class="muted">Search and select an AI model</p></div><button class="icon-btn" id="model-close" aria-label="Close">×</button></div><label class="model-search"><span>⌕</span><input id="model-search" type="search" placeholder="Search models or providers..." autocomplete="off"></label><div id="model-list" class="model-list"></div></div></div>
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card settings-card">
+      <div class="modal-head"><div><h2 id="settings-title">Settings</h2><p class="muted">Manage your account and usage</p></div><button class="icon-btn" id="settings-close" aria-label="Close">×</button></div>
+      <label class="field"><span>Display name</span><input id="profile-name" maxlength="60" placeholder="Your name"></label>
+      <button id="save-profile" class="secondary-btn">Save name</button>
+      <div class="usage-block">
+        <div class="usage-title"><strong>Today's usage</strong><span id="usage-count">0 messages</span></div>
+        <div class="usage-chart" id="usage-chart" aria-label="Messages sent over the last seven days"></div>
+        <div class="usage-labels"><span>7 days ago</span><span>Today</span></div>
+      </div>
+      <button id="logout-btn" class="danger-btn">Log out</button>
+    </div>
+  </div>
+
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-card confirm-card">
+      <h2 id="confirm-title">Log out?</h2>
+      <p class="muted">You can sign in again anytime.</p>
+      <div class="modal-actions"><button id="cancel-logout" class="secondary-btn">Cancel</button><button id="confirm-logout" class="danger-btn">Log out</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
