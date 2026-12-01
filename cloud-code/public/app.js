@@ -16,6 +16,7 @@ const omnirouteModels = [
 {group:"HuggingFace",id:"Qwen 2.5 72B"},{group:"HuggingFace",id:"Llama 3.1 70B"},{group:"HuggingFace",id:"Llama 3.1 8B"},{group:"HuggingFace",id:"Mistral 7B"},{group:"HuggingFace",id:"Phi-3.5 Mini"}
 ];
 
+
 const authScreen = $("auth-screen");
 const appScreen = $("app-screen");
 const authMessage = $("auth-message");
