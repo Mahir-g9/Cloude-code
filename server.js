@@ -796,16 +796,62 @@ async function startWeb() {
   app.use(express.json({ limit: '400kb' }));
 
   const MODEL_IDS = new Set([
-    'cc/claude-opus-4-6', 'cc/claude-sonnet-4-5-20250929', 'cc/claude-haiku-4-5-20251001',
-    'kr/claude-sonnet-4.5', 'kr/claude-haiku-4.5', 'kr/claude-opus-4.6',
-    'cx/gpt-5.2-codex', 'cx/gpt-5.1-codex-max', 'gpt-5.5',
-    'gh/gpt-5', 'gh/claude-4.5-sonnet', 'gh/gemini-3.1-pro-preview',
-    'gc/gemini-3-flash-preview', 'gc/gemini-2.5-pro', 'gemini/gemini-3-pro', 'gemini/gemini-3-flash',
-    'glm/glm-4.7', 'glm-5.1', 'MiniMax-M2.7', 'MiniMax-M2.1', 'kimi-k2.5', 'kimi-k2-thinking',
-    'grok-4.20-0309-reasoning', 'deepseek/deepseek-chat', 'deepseek/deepseek-coder', 'deepseek-r1',
-    'qwen3-coder-plus', 'nvidia/llama-3.3-70b-instruct', 'nvidia/mistral-7b-instruct',
-    'groq/llama-3.3-70b', 'groq/mixtral-8x7b', 'Qwen 2.5 72B', 'Llama 3.1 70B', 'Llama 3.1 8B', 'Mistral 7B', 'Phi-3.5 Mini'
-  ]);
+  // --- Kiro (Free Claude) ---
+  'kr/claude-sonnet-4.5',
+  'kr/claude-haiku-4.5',
+  'kr/claude-opus-4.6',
+
+  // --- Pollinations (No API Key) ---
+  'pol/gpt-5',
+  'pol/claude',
+  'pol/gemini',
+  'pol/deepseek-v3',
+  'pol/llama-4',
+
+  // --- OpenCode Zen (No Config) ---
+  'oc/gpt-4o',
+  'oc/claude-3.5-sonnet',
+  'oc/gemini-1.5-pro',
+
+  // --- iFlow (Free OAuth) ---
+  'if/kimi-k2-thinking',
+  'if/qwen3-coder-plus',
+  'if/deepseek-r1',
+  'if/minimax-m2',
+  'if/glm-4.7',
+
+  // --- LongCat ---
+  'lc/longcat-flash-lite',
+  'lc/longcat-chat',
+
+  // --- Gemini CLI ---
+  'gc/gemini-3-flash-preview',
+  'gc/gemini-2.5-pro',
+
+  // --- Cloudflare ---
+  'cf/llama-3.1-70b',
+  'cf/mistral-7b',
+
+  // --- GitHub Copilot ---
+  'gh/gpt-5',
+  'gh/claude-4.5-sonnet',
+  'gh/gemini-3.1-pro-preview',
+
+  // --- Zhipu AI ---
+  'glm/glm-4.7',
+  'glm/glm-5.1',
+
+  // --- NVIDIA NIM ---
+  'nvidia/llama-3.3-70b-instruct',
+  'nvidia/mistral-7b-instruct',
+
+  // --- Groq ---
+  'groq/llama-3.3-70b',
+  'groq/mixtral-8x7b',
+
+  // --- Auto-Router ---
+  'auto'
+]);
   const client = new Anthropic({ baseURL: process.env.CLAUDE_API_BASE_URL, apiKey: process.env.CLAUDE_API_KEY });
 
   // ---------- helpers ----------
