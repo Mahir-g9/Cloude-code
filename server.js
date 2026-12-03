@@ -802,52 +802,35 @@ async function startWeb() {
   'kr/claude-opus-4.6',
 
   // --- Pollinations (No API Key) ---
-  'pol/gpt-5',
   'pol/claude',
+  'pol/claude-large',
+  'pol/openai',
+  'pol/openai-large',
   'pol/gemini',
-  'pol/deepseek-v3',
-  'pol/llama-4',
+  'pol/gemini-large',
+  'pol/deepseek',
+  'pol/grok',
+  'pol/kimi',
+  'pol/mistral',
 
-  // --- OpenCode Zen (No Config) ---
-  'oc/gpt-4o',
-  'oc/claude-3.5-sonnet',
-  'oc/gemini-1.5-pro',
-
-  // --- iFlow (Free OAuth) ---
-  'if/kimi-k2-thinking',
-  'if/qwen3-coder-plus',
-  'if/deepseek-r1',
-  'if/minimax-m2',
-  'if/glm-4.7',
-
-  // --- LongCat ---
-  'lc/longcat-flash-lite',
-  'lc/longcat-chat',
-
-  // --- Gemini CLI ---
-  'gc/gemini-3-flash-preview',
-  'gc/gemini-2.5-pro',
-
-  // --- Cloudflare ---
-  'cf/llama-3.1-70b',
-  'cf/mistral-7b',
+  // --- Antigravity CLI ---
+  // (Double-check the exact model names on your OmniRoute dashboard, 
+  // they usually look like the ones below)
+  'antigravity/claude-3.5-sonnet',
+  'antigravity/gemini-1.5-pro',
 
   // --- GitHub Copilot ---
   'gh/gpt-5',
   'gh/claude-4.5-sonnet',
   'gh/gemini-3.1-pro-preview',
 
-  // --- Zhipu AI ---
-  'glm/glm-4.7',
-  'glm/glm-5.1',
+  // --- Grok / xAI ---
+  'xai/grok-2',
+  'xai/grok-beta',
 
-  // --- NVIDIA NIM ---
-  'nvidia/llama-3.3-70b-instruct',
-  'nvidia/mistral-7b-instruct',
-
-  // --- Groq ---
-  'groq/llama-3.3-70b',
-  'groq/mixtral-8x7b',
+  // --- Gemini CLI ---
+  'gc/gemini-3-flash-preview',
+  'gc/gemini-2.5-pro',
 
   // --- Auto-Router ---
   'auto'
