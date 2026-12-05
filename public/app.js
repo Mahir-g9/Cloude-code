@@ -4,9 +4,76 @@ const $ = (id) => document.getElementById(id);
 const state = {
   supabase: null, user: null, mode: "signin", conversations: [], currentChat: null, messages: [],
   busy: false, abort: null, memory: [], features: { terminal: false, cloud: false, xshellz: false, retentionDays: 30 }, files: [],
-  selectedModel: "cc/claude-sonnet-4-5-20250929"
+  selectedModel: "kr/claude-sonnet-4-5-20250929"
 };
 const ico = (name, style = "solid") => `<i class="fa-${style} fa-${name}" aria-hidden="true"></i>`;
+/* ---------------------------------------------------------------- diagnostics: every failed request is recorded with what is needed to explain it */
+const errorLog = [];
+const kb = (n) => (n / 1024).toFixed(1) + " KB";
+function whyNetwork(info) {
+  const out = [];
+  if (!navigator.onLine) out.push("Your phone is offline.");
+  if (info.authBytes > 12000) out.push(`The login token sent with this request is ${kb(info.authBytes)}. Servers refuse headers over about 16 KB, and the browser then shows only "Failed to fetch". Old chats stored inside the token cause this. Reload the page and the app repairs it.`);
+  if (info.bodyBytes > 5e6) out.push(`The request body is ${kb(info.bodyBytes)}, which may be too large.`);
+  out.push("Other causes: the server is down or still waking up (free Render servers sleep for about a minute), the ngrok tunnel is offline, an extension or network blocks the request, or the server crashed while answering. Check the Render logs.");
+  return out.join(" ");
+}
+function whyStatus(info, status) {
+  const t = {
+    431: info.authBytes > 8000 ? `Request headers too large. The login token is ${kb(info.authBytes)} (servers allow about 16 KB). Old chats stored inside it cause this. Reload: the app moves them out automatically.` : "Request headers too large.",
+    413: "The request body is too large for the server.", 401: "Your login expired or is invalid. Sign out and sign in again.",
+    403: "The server refused this request.", 404: "That address does not exist on the server. The deployed server.js may be an old version.",
+    429: "Too many requests. Wait a minute.", 500: "The server hit an error. Check the Render logs.",
+    502: "The server could not reach something it depends on (OmniRoute, the ngrok tunnel or Supabase). Check that they are running.",
+    503: "A needed server setting is missing, or the service is starting up.", 504: "The server timed out waiting for something (ngrok tunnel or OmniRoute may be down)."
+  };
+  return t[status] || (status >= 500 ? "Server error. Check the Render logs." : "");
+}
+(() => {
+  const real = window.fetch.bind(window);
+  window.fetch = async (input, init = {}) => {
+    const url = typeof input === "string" ? input : input.url;
+    const auth = (init.headers && (init.headers.Authorization || init.headers.authorization)) || "";
+    const info = { time: new Date().toISOString(), method: (init.method || "GET").toUpperCase(), url: url.length > 170 ? url.slice(0, 170) + "…" : url, authBytes: String(auth).length, bodyBytes: typeof init.body === "string" ? init.body.length : 0, online: navigator.onLine };
+    let res;
+    try { res = await real(input, init); }
+    catch (e) {
+      if (e.name !== "AbortError") { errorLog.unshift({ ...info, kind: "network", error: `${e.name}: ${e.message}`, why: whyNetwork(info) }); errorLog.length = Math.min(errorLog.length, 25); }
+      throw e;
+    }
+    if (!res.ok) {
+      let body = ""; try { body = (await res.clone().text()).slice(0, 400); } catch {}
+      let code = ""; try { code = JSON.parse(body).code || ""; } catch {}
+      errorLog.unshift({ ...info, kind: "http", status: res.status, statusText: res.statusText, server: res.headers.get("server") || "", type: res.headers.get("content-type") || "", body, code, why: whyStatus(info, res.status) });
+      errorLog.length = Math.min(errorLog.length, 25);
+    }
+    return res;
+  };
+})();
+function errorReport() {
+  const lines = ["Cloude Code error report", `time: ${new Date().toISOString()}`, `page: ${location.origin}`, `browser: ${navigator.userAgent}`, `online: ${navigator.onLine}`, `login token size: ${state.tokenBytes ? kb(state.tokenBytes) + (state.tokenBytes > 9000 ? " (TOO LARGE)" : " (ok)") : "unknown"}`, `features: ${JSON.stringify(state.features)}`, ""];
+  if (!errorLog.length) lines.push("No errors recorded yet.");
+  for (const [i, e] of errorLog.entries()) {
+    lines.push(`#${i + 1}  ${e.time}  ${e.method} ${e.url}`);
+    lines.push(e.kind === "network" ? `    NETWORK ERROR: ${e.error}` : `    HTTP ${e.status} ${e.statusText}  server=${e.server || "?"}  type=${e.type || "?"}${e.code ? "  code=" + e.code : ""}\n    response: ${e.body || "(empty)"}`);
+    lines.push(`    sent: login token ${kb(e.authBytes)}, body ${kb(e.bodyBytes)}`, `    meaning: ${e.why || "unknown"}`, "");
+  }
+  return lines.join("\n");
+}
+function showDiagnostics() {
+  let m = document.getElementById("diag-modal");
+  if (!m) {
+    m = document.createElement("div"); m.id = "diag-modal"; m.className = "modal hidden";
+    m.innerHTML = `<div class="modal-card diag-card"><div class="modal-head"><div><h2>Error details</h2><p class="muted">Copy this report when asking for help. It contains sizes and messages, never your password or token.</p></div><button class="icon-btn" id="diag-close" type="button" aria-label="Close">${ico("xmark")}</button></div><pre id="diag-text" class="diag-text"></pre><div class="modal-actions"><button class="secondary-btn" id="diag-clear" type="button">Clear</button><button class="primary-btn" id="diag-copy" type="button">${ico("copy")} Copy report</button></div></div>`;
+    document.body.append(m);
+    m.addEventListener("click", (e) => { if (e.target === m) m.classList.add("hidden"); });
+    m.querySelector("#diag-close").onclick = () => m.classList.add("hidden");
+    m.querySelector("#diag-clear").onclick = () => { errorLog.length = 0; m.querySelector("#diag-text").textContent = errorReport(); };
+    m.querySelector("#diag-copy").onclick = async () => toast((await copyText(errorReport())) ? "Report copied" : "Could not copy");
+  }
+  m.querySelector("#diag-text").textContent = errorReport();
+  m.classList.remove("hidden");
+}
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
 /* ---------------------------------------------------------------- preferences */
@@ -20,7 +87,7 @@ const THINK_LEVELS = [
 ];
 
 /* ---------------------------------------------------------------- models (unchanged) */
-const omnirouteModels = [
+let omnirouteModels = [   // fallback only: the real list comes from the server (edit MODELS in server.js)
 {group:"Claude",id:"cc/claude-opus-4-6"},{group:"Claude",id:"cc/claude-sonnet-4-5-20250929"},{group:"Claude",id:"cc/claude-haiku-4-5-20251001"},
 {group:"Claude (Kiro FREE)",id:"kr/claude-sonnet-4.5"},{group:"Claude (Kiro FREE)",id:"kr/claude-haiku-4.5"},{group:"Claude (Kiro FREE)",id:"kr/claude-opus-4.6"},
 {group:"OpenAI",id:"cx/gpt-5.2-codex"},{group:"OpenAI",id:"cx/gpt-5.1-codex-max"},{group:"OpenAI",id:"gpt-5.5"},
@@ -111,7 +178,7 @@ function codeBlock(code, info) {
   const head = file
     ? `<i class="fa-regular fa-file-code" aria-hidden="true"></i><span class="cc-name">${esc(file)}</span>`
     : `<i class="fa-solid fa-code" aria-hidden="true"></i>`;
-  return `<div class="${cls}" data-file="${esc(file)}"><div class="cc-head">${head}<span class="cc-lang">${esc(label || "text")}</span><span class="cc-spacer"></span><button class="cc-btn cc-copy" type="button" title="Copy" aria-label="Copy code"><i class="fa-regular fa-copy"></i></button>${file ? `<button class="cc-btn cc-dl" type="button" title="Download" aria-label="Download file"><i class="fa-solid fa-download"></i></button>` : ""}</div>${body}${more}</div>`;
+  return `<div class="${cls}" data-file="${esc(file)}"><div class="cc-head">${head}<span class="cc-lang">${esc(label || "text")}</span><span class="cc-spacer"></span><button class="cc-btn cc-open" type="button" title="Open" aria-label="Open"><i class="fa-solid fa-expand"></i></button><button class="cc-btn cc-copy" type="button" title="Copy" aria-label="Copy code"><i class="fa-regular fa-copy"></i></button>${file ? `<button class="cc-btn cc-dl" type="button" title="Download" aria-label="Download file"><i class="fa-solid fa-download"></i></button>` : ""}</div>${body}${more}</div>`;
 }
 
 const reFence = /^\s*(`{3,}|~{3,})\s*(.*)$/;
@@ -219,12 +286,16 @@ const authScreen = $("auth-screen");
 const appScreen = $("app-screen");
 const authMessage = $("auth-message");
 
-function toast(message) {
+function toast(message, action) {
   const el = $("toast");
   el.textContent = message;
+  const recent = errorLog[0] && Date.now() - Date.parse(errorLog[0].time) < 10000;
+  if (!action && recent && /error|could not|failed|fail|unreachable|too large|couldn/i.test(message)) action = { label: "Details", fn: showDiagnostics };
+  if (action) { const b = document.createElement("button"); b.type = "button"; b.className = "toast-btn"; b.textContent = action.label; b.addEventListener("click", action.fn); el.append(b); }
+  el.classList.toggle("has-action", !!action);
   el.classList.add("show");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => el.classList.remove("show"), 3200);
+  toast.timer = setTimeout(() => el.classList.remove("show"), action ? 9000 : 3200);
 }
 function setAuthMessage(message, error = false) { authMessage.textContent = message; authMessage.classList.toggle("error", error); }
 function showAuth() { authScreen.classList.remove("hidden"); appScreen.classList.add("hidden"); }
@@ -300,6 +371,7 @@ function renderFilesList() {
 async function getToken() {
   const session = (await state.supabase.auth.getSession()).data.session;
   if (!session?.access_token) throw new Error("Your session expired. Please sign in again.");
+  state.tokenBytes = session.access_token.length;
   return session.access_token;
 }
 
@@ -400,12 +472,22 @@ function setupSettingsPanel() {
       ${toggleRow("pref-search", "Web search", "Let the AI look things up online.")}
       ${toggleRow("pref-terminal", "Phone sandbox (Termux)", "Let the AI install packages, run Python and render videos in a locked sandbox on your phone. Risky actions always ask you first.")}
       ${toggleRow("pref-net", "Allow internet in the sandbox", "Lets scripts download things like three.js, fonts and images (needed for animated three.js stories and films). Public websites only, ports 80 and 443; your local network stays blocked. Package installs always work. Off by default.")}
+      <div id="runner-status" class="runner-status" data-s="wait"><span class="rs-dot"></span><span class="rs-text">Checking…</span><button type="button" id="runner-check" class="rs-btn">Check phone</button></div>
       <p id="terminal-note" class="note hidden"></p>
+    </div>
+    <div class="settings-section">
+      <div class="section-title">${ico("stethoscope")} Diagnostics</div>
+      <p class="note" id="diag-info"></p>
+      <div class="diag-actions"><button id="diag-open" class="secondary-btn" type="button">Show error details</button><button id="diag-copy2" class="secondary-btn" type="button">Copy report</button></div>
     </div>`;
   $("logout-btn").before(wrap);
   $("logout-btn").insertAdjacentHTML("afterbegin", ico("right-from-bracket") + " ");
   const bind = (id, key) => { const el = $(id); el.checked = !!prefs[key]; el.addEventListener("change", () => { prefs[key] = el.checked; savePrefs(); }); };
   bind("pref-personalize", "personalize"); bind("pref-global", "globalMemory"); bind("pref-chat", "chatMemory"); bind("pref-search", "search"); bind("pref-terminal", "terminal"); bind("pref-net", "sandboxNet");
+  for (const id of ["pref-terminal", "pref-net"]) $(id).closest(".switch-row").addEventListener("click", () => { if ($(id).disabled) toast("Not set up yet. Follow the steps under the switches."); });
+  $("runner-check").addEventListener("click", checkRunner);
+  $("diag-open").addEventListener("click", showDiagnostics);
+  $("diag-copy2").addEventListener("click", async () => toast((await copyText(errorReport())) ? "Report copied" : "Could not copy"));
   $("memory-list").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-i]"); if (!b) return;
     state.memory.splice(Number(b.dataset.i), 1); renderMemoryList();
@@ -423,6 +505,19 @@ function renderMemoryList() {
     ? state.memory.map((m, i) => `<div class="mem-item"><span>${esc(m)}</span><button type="button" data-i="${i}" aria-label="Forget this">${ico("xmark")}</button></div>`).join("")
     : `<p class="note">Nothing remembered yet. Chat for a while and useful details will appear here.</p>`;
 }
+async function checkRunner() {
+  const box = $("runner-status"), text = box.querySelector(".rs-text");
+  if (!state.features.terminal) { box.dataset.s = "off"; text.textContent = (state.features.runnerMissing || []).length ? `Not set up. Missing on Render: ${state.features.runnerMissing.join(" and ")}` : "Not set up"; return; }
+  box.dataset.s = "wait"; text.textContent = "Checking your phone…";
+  try {
+    const token = await getToken();
+    const r = await fetch("/api/runner/status", { headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    box.dataset.s = j.reachable ? "ok" : "bad";
+    text.textContent = j.reachable ? "Phone connected" : `Phone not reachable: ${j.detail}`;
+  } catch (e) { box.dataset.s = "bad"; text.textContent = "Could not check: " + e.message; }
+}
 function syncToggles() {
   const term = $("pref-terminal");
   term.disabled = !state.features.terminal;
@@ -432,7 +527,9 @@ function syncToggles() {
   if (!state.features.terminal) net.checked = false; else net.checked = !!prefs.sandboxNet;
   const note = $("terminal-note");
   note.classList.toggle("hidden", state.features.terminal);
-  note.textContent = state.features.terminal ? "" : "Not set up yet. Add RUNNER_URL and RUNNER_SECRET on Render and start the runner on your phone.";
+  const miss = (state.features.runnerMissing || []).join(" and ");
+  note.textContent = state.features.terminal ? "" : `Not set up yet${miss ? ". Missing on Render: " + miss : ""}.\n1. Render → Environment: set RUNNER_URL (your ngrok https link) and RUNNER_SECRET (the text in ~/.runner_secret on your phone).\n2. Termux: RUNNER_MODE=1 RUNNER_ROOT=~/cloude-sandbox node server.js\n3. ngrok http 20140 (one tunnel for both the AI and the phone). Then reopen Settings.`;
+  $("diag-info").textContent = state.tokenBytes ? `Login token: ${kb(state.tokenBytes)} ${state.tokenBytes > 9000 ? "(too large: reload to repair)" : "(healthy)"}. Failed requests are recorded here with the reason.` : "Failed requests are recorded here with the reason.";
   $("files-section").classList.toggle("hidden", !state.features.cloud);
   $("files-note").textContent = `Files the AI creates are saved privately to your account and deleted automatically after ${state.features.retentionDays} days. Only you can open them.`;
 }
@@ -459,7 +556,8 @@ $("toggle-password").addEventListener("click", () => {
 });
 
 /* ---------------------------------------------------------------- model picker */
-function modelLabel(id) { const labels = { "cc/claude-opus-4-6": "Claude Opus 4.6", "cc/claude-sonnet-4-5-20250929": "Claude Sonnet 4.5", "cc/claude-haiku-4-5-20251001": "Claude Haiku 4.5", "kr/claude-sonnet-4.5": "Claude Sonnet 4.5", "kr/claude-haiku-4.5": "Claude Haiku 4.5", "kr/claude-opus-4.6": "Claude Opus 4.6" }; return labels[id] || id; }
+function modelLabel(id) { const m = omnirouteModels.find((x) => x.id === id); return (m && m.label) || modelLabelFallback(id); }
+function modelLabelFallback(id) { const labels = { "cc/claude-opus-4-6": "Claude Opus 4.6", "cc/claude-sonnet-4-5-20250929": "Claude Sonnet 4.5", "cc/claude-haiku-4-5-20251001": "Claude Haiku 4.5", "kr/claude-sonnet-4.5": "Claude Sonnet 4.5", "kr/claude-haiku-4.5": "Claude Haiku 4.5", "kr/claude-opus-4.6": "Claude Opus 4.6" }; return labels[id] || id; }
 function renderModelList() {
   const q = $("model-search").value.trim().toLowerCase(), list = $("model-list");
   list.innerHTML = "";
@@ -499,14 +597,15 @@ $("auth-form").addEventListener("submit", async (event) => {
     if (state.mode === "signup") {
       const name = $("auth-name").value.trim();
       if (!name) throw new Error("Please enter your name.");
-      const { data, error } = await state.supabase.auth.signUp({ email, password, options: { data: { full_name: name, cloud_code_data: { conversations: [], memory: [] } }, emailRedirectTo: window.location.origin } });
+      const { data, error } = await state.supabase.auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: window.location.origin } });
       if (error) throw error;
       if (data.session) { state.user = data.user; await enterApp(); }
       else setAuthMessage("Account created. Check your email and click the verification link, then sign in.");
     } else {
       const { data, error } = await state.supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      state.user = data.user; await enterApp();
+      const sess = await ensureSmallToken(data.session);
+      state.user = sess.user; await enterApp();
     }
   } catch (error) { setAuthMessage(error.message || "Authentication failed.", true); }
   finally { button.disabled = false; button.textContent = state.mode === "signup" ? "Create account" : "Sign in"; }
@@ -519,28 +618,60 @@ $("forgot-password").addEventListener("click", async () => {
 });
 
 async function enterApp() {
+  if (state.entered) return;
+  state.entered = true;
   showApp();
   $("side-name").textContent = displayName();
   $("side-email").textContent = state.user.email || "";
   $("avatar").textContent = displayName().slice(0, 1).toUpperCase();
   $("profile-name").value = displayName();
-  state.conversations = getStoredConversations().sort((a, b) => b.updated_at - a.updated_at);
-  state.memory = getStoredMemory();
+  try { await loadData(); } catch (e) { state.persist = true; state.dataReady = false; state.conversations = []; state.memory = []; toast("Could not load your chats: " + e.message); }
   state.currentChat = null; state.messages = [];
   renderChatList(); renderMessages(); renderMemoryList(); syncToggles();
   $("top-title").textContent = "New chat";
   await renderUsage();
 }
 
-/* ---------------------------------------------------------------- storage (Supabase user_metadata) */
-function getStoredConversations() { const v = state.user?.user_metadata?.cloud_code_data?.conversations; return Array.isArray(v) ? v : []; }
-function getStoredMemory() { const v = state.user?.user_metadata?.cloud_code_data?.memory; return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; }
-async function saveConversations() {
-  // `extra` (thinking text, tool output) is session-only and never saved: it would bloat user_metadata.
-  const snapshot = JSON.parse(JSON.stringify(state.conversations, (k, v) => (k === "extra" ? undefined : v)));
-  const { data, error } = await state.supabase.auth.updateUser({ data: { cloud_code_data: { conversations: snapshot, memory: state.memory } } });
-  if (error) throw error;
-  state.user = data.user;
+/* ---------------------------------------------------------------- storage: chats live in private cloud storage, NOT inside the login token */
+// (Storing them in the token made it grow with every chat; past ~16 KB the server answers 431 and saving fails with "Failed to fetch".)
+let saveChain = Promise.resolve();
+async function loadData() {
+  state.dataReady = false; state.conversations = []; state.memory = [];
+  if (!state.features.cloud) { state.persist = false; toast("Chats are not being saved: add SUPABASE_SERVICE_KEY on Render. They disappear when you close the page."); return; }
+  state.persist = true;
+  const token = await getToken();
+  const r = await fetch("/api/data", { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || `HTTP ${r.status}`); }
+  const j = await r.json();
+  state.conversations = (j.conversations || []).sort((a, b) => b.updated_at - a.updated_at);
+  state.memory = Array.isArray(j.memory) ? j.memory : [];
+  state.dataReady = true;
+}
+function saveConversations() {
+  if (!state.persist || !state.dataReady) return Promise.resolve();   // never save over data we failed to load
+  // `extra` (thinking text, tool output, cards) is session-only and never saved
+  const body = JSON.stringify({ conversations: state.conversations, memory: state.memory }, (k, v) => (k === "extra" ? undefined : v));
+  const job = saveChain.then(async () => {
+    const token = await getToken();
+    const r = await fetch("/api/data", { method: "PUT", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || `Could not save (HTTP ${r.status})`); }
+  });
+  saveChain = job.catch(() => {});
+  return job;
+}
+// An account whose login token is bloated by old chats cannot call the server at all. The repair needs only the small refresh token.
+async function ensureSmallToken(session) {
+  state.tokenBytes = session.access_token.length;
+  if (!session.user?.user_metadata?.cloud_code_data && state.tokenBytes < 9000) return session;
+  toast("Repairing your login: moving old chats out of it…");
+  const r = await fetch("/api/migrate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error || `Repair failed (HTTP ${r.status})`) + " Tap Details for more.");
+  const { data, error } = await state.supabase.auth.setSession({ access_token: j.access_token, refresh_token: j.refresh_token });
+  if (error || !data.session) throw new Error("Could not start the repaired session. Please sign in again.");
+  state.tokenBytes = data.session.access_token.length;
+  if (j.migrated) toast("Done: your chats were moved out of your login token.");
+  return data.session;
 }
 
 /* ---------------------------------------------------------------- chat list */
@@ -588,10 +719,12 @@ function ensureParts(content) {
   p.think.innerHTML = `<summary>${ico("brain")}<span class="think-label">Thinking…</span></summary><div class="think-body"></div>`;
   p.tools = document.createElement("div"); p.tools.className = "tools";
   p.body = document.createElement("div"); p.body.className = "md";
+  p.cards = document.createElement("div"); p.cards.className = "cards";
   p.files = document.createElement("div"); p.files.className = "files";
+  p.notes = document.createElement("div"); p.notes.className = "mem-notes";
   p.status = document.createElement("div"); p.status.className = "status hidden";
   p.status.innerHTML = `<span class="dots"><i></i><i></i><i></i></span><span class="status-text"></span>`;
-  content.append(p.think, p.tools, p.body, p.files, p.status);
+  content.append(p.think, p.tools, p.body, p.cards, p.files, p.notes, p.status);
   return p;
 }
 const setBody = (p, text, streaming) => { p.body.innerHTML = mdToHtml(text, streaming); };
@@ -603,7 +736,7 @@ function setThink(p, text, ms, live) {
   p.think.querySelector(".think-label").textContent = live ? "Thinking…" : `Thought for ${fmtMs(ms)}`;
   p.think.classList.toggle("live", live);
 }
-const BACKEND_TAG = { termux: "Phone", supabase: "Cloud", xshellz: "xShellz", web: "Web" };
+const BACKEND_TAG = { termux: "Phone", supabase: "Cloud", xshellz: "xShellz", web: "Web", memory: "Memory", router: "Command" };
 const TOOL_ICON = { running: "spinner fa-spin", waiting: "hourglass-half", done: "check", error: "triangle-exclamation", denied: "ban", blocked: "shield-halved" };
 function paintTool(p, t) {
   let el = p.tools.querySelector(`.tool-card[data-id="${CSS.escape(t.id)}"]`);
@@ -635,6 +768,8 @@ function paintAssistant(content, msg, live = false) {
   setBody(p, msg.content || "", live);
   if (msg.extra) { setThink(p, msg.extra.thinking, msg.extra.thinkMs, false); if (!live) for (const t of msg.extra.tools) paintTool(p, t); }
   p.files.innerHTML = ""; for (const f of msg.files || []) p.files.append(fileCard(f));
+  p.cards.innerHTML = ""; for (const c of msg.extra?.cards || []) p.cards.append(buildCard(c));
+  p.notes.innerHTML = ""; for (const n of msg.extra?.notes || []) addMemNote(p, n);
   if (!live && msg.content) addActions(content, msg);
   return p;
 }
@@ -672,19 +807,124 @@ function appendRow(msg) {
 $("messages").addEventListener("click", async (e) => {
   const card = e.target.closest(".codecard"); if (!card) return;
   const code = card.querySelector("code").textContent;
-  if (e.target.closest(".cc-copy")) {
+  const openIt = () => openViewer({ title: card.dataset.file || "Code", file: card.dataset.file || "", code, lang: (card.querySelector(".cc-lang")?.textContent || "").toLowerCase() });
+  if (e.target.closest(".cc-open")) openIt();
+  else if (e.target.closest(".cc-copy")) {
     const b = e.target.closest(".cc-copy"), ok = await copyText(code);
     b.innerHTML = ico(ok ? "check" : "xmark"); setTimeout(() => { b.innerHTML = ico("copy", "regular"); }, 1400);
-  } else if (e.target.closest(".cc-dl")) {
-    const name = (card.dataset.file || "file.txt").split("/").pop();
-    const url = URL.createObjectURL(new Blob([code], { type: "text/plain;charset=utf-8" }));
-    const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  } else if (e.target.closest(".cc-more")) {
+  } else if (e.target.closest(".cc-dl")) downloadText((card.dataset.file || "file.txt").split("/").pop(), code);
+  else if (e.target.closest(".cc-more")) {
     const collapsed = card.classList.toggle("collapsed");
     e.target.closest(".cc-more").textContent = collapsed ? `Show all ${code.split("\n").length} lines` : "Show less";
+  } else if (card.classList.contains("has-file") || e.target.closest(".cc-head")) openIt();   // tapping a file card opens it, like an artifact
+});
+
+/* ---------------------------------------------------------------- viewer (artifact style): full code, live preview, 3-dot menu */
+function downloadText(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function shareItem(c) {
+  const name = c.file || ((c.title || "card").replace(/[^\w.-]+/g, "_") + ".html");
+  try {
+    const file = new File([c.code], name, { type: c.card ? "text/html" : "text/plain" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: c.title || name }); return; }
+    if (navigator.share) { await navigator.share({ title: c.title || name, text: c.code }); return; }
+  } catch (e) { if (e.name === "AbortError") return; }
+  toast((await copyText(c.code)) ? "Sharing isn't available here, so the code was copied" : "Could not share");
+}
+let popEl = null;
+function closePopup() { popEl?.remove(); popEl = null; }
+function popupMenu(anchor, items) {
+  closePopup();
+  const m = document.createElement("div"); m.className = "pop-menu"; m.setAttribute("role", "menu");
+  for (const it of items) {
+    const b = document.createElement("button"); b.type = "button"; b.innerHTML = `${ico(it.icon)}<span></span>`; b.querySelector("span").textContent = it.label;
+    b.addEventListener("click", () => { closePopup(); it.run(); }); m.append(b);
+  }
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - m.offsetHeight - 8)) + "px";
+  m.style.right = Math.max(8, window.innerWidth - r.right) + "px";
+  popEl = m;
+}
+document.addEventListener("click", (e) => { if (popEl && !e.target.closest(".pop-menu, .v-dots, .card-dots")) closePopup(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopup(); });
+const menuFor = (c, extra = []) => [
+  ...extra,
+  { icon: "code", label: "Code", run: () => { openViewer(c); setViewerTab("code"); } },
+  { icon: "copy", label: "Copy full code", run: async () => toast((await copyText(c.code)) ? "Code copied" : "Could not copy") },
+  { icon: "download", label: "Download", run: () => downloadText(c.file || ((c.title || "card").replace(/[^\w.-]+/g, "_") + ".html"), c.code) },
+  { icon: "share-nodes", label: "Share", run: () => shareItem(c) }
+];
+let viewerEl = null, viewerCtx = null;
+function ensureViewer() {
+  if (viewerEl) return viewerEl;
+  const v = document.createElement("div");
+  v.id = "viewer"; v.className = "viewer hidden";
+  v.innerHTML = `<div class="v-head"><button type="button" class="v-close" aria-label="Close">${ico("xmark")}</button><div class="v-title"></div><div class="v-tabs"><button type="button" data-tab="preview">Preview</button><button type="button" data-tab="code">Code</button></div><button type="button" class="v-dots" aria-label="More">${ico("ellipsis-vertical")}</button></div><div class="v-body"><pre class="v-code"><code></code></pre><div class="v-preview"></div></div>`;
+  document.body.append(v);
+  v.querySelector(".v-close").onclick = closeViewer;
+  v.querySelector(".v-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) setViewerTab(b.dataset.tab); });
+  v.querySelector(".v-dots").onclick = (e) => popupMenu(e.currentTarget, menuFor(viewerCtx, viewerCtx.card ? [{ icon: "play", label: "Preview", run: () => setViewerTab("preview") }] : []));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !v.classList.contains("hidden") && !popEl) closeViewer(); });
+  return (viewerEl = v);
+}
+function openViewer(ctx) {   // { title, code, lang, file, card? }
+  const v = ensureViewer(); viewerCtx = ctx;
+  v.querySelector(".v-title").textContent = ctx.title || ctx.file || "Code";
+  v.querySelector("code").innerHTML = highlight(ctx.code, ctx.lang || "");
+  v.querySelector('[data-tab="preview"]').classList.toggle("hidden", !ctx.card);
+  v.classList.remove("hidden"); document.body.classList.add("no-scroll");
+  setViewerTab(ctx.card ? "preview" : "code");
+}
+function setViewerTab(tab) {
+  const v = viewerEl, preview = v.querySelector(".v-preview");
+  v.querySelectorAll(".v-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  v.querySelector(".v-code").classList.toggle("hidden", tab !== "code");
+  preview.classList.toggle("hidden", tab !== "preview");
+  preview.innerHTML = "";
+  if (tab === "preview" && viewerCtx.card) preview.append(buildCard(viewerCtx.card, { full: true }));
+}
+function closeViewer() { viewerEl.classList.add("hidden"); viewerEl.querySelector(".v-preview").innerHTML = ""; document.body.classList.remove("no-scroll"); }
+
+/* ---------------------------------------------------------------- cards: AI-made live visuals in an isolated sandbox */
+// The card runs inside <iframe sandbox="allow-scripts"> WITHOUT allow-same-origin, so it gets its own empty origin: it cannot read
+// app.js variables, cookies, localStorage or your login. The page it loads (/card-frame) also forbids network requests.
+const cardRegistry = new Set();
+window.addEventListener("message", (e) => {
+  for (const r of cardRegistry) {
+    if (!r.iframe.isConnected) { cardRegistry.delete(r); continue; }
+    if (e.source === r.iframe.contentWindow && e.data && e.data.type === "card-ready") r.iframe.contentWindow.postMessage({ type: "card", html: r.card.html, background: r.card.background, live: r.card.live !== false }, "*");
   }
 });
+const cardCtx = (c) => ({ title: c.title || "Card", code: c.html, lang: "html", file: (c.title || "card").replace(/[^\w.-]+/g, "_") + ".html", card: c });
+function buildCard(c, opts = {}) {
+  const el = document.createElement("div");
+  el.className = "card-wrap" + (opts.full ? " full" : "");
+  const interactive = opts.full || c.interactive === true;
+  el.innerHTML = `<div class="card-bar"><span class="card-title"></span><span class="card-badges"></span><button type="button" class="card-btn card-open" title="Open" aria-label="Open">${ico("expand")}</button><button type="button" class="card-btn card-dots" title="More" aria-label="More">${ico("ellipsis-vertical")}</button></div><div class="card-stage"><iframe class="card-frame" title="card" loading="lazy"></iframe><div class="card-shield"></div></div>`;
+  el.querySelector(".card-title").textContent = c.title || "";
+  el.querySelector(".card-badges").textContent = `${c.live === false ? "Static" : "Live"} · ${interactive ? "Tap to play" : "View only"}`;
+  const stage = el.querySelector(".card-stage");
+  stage.style.setProperty("--w", c.width || 360); stage.style.setProperty("--h", c.height || 240);
+  if (c.background) stage.style.background = c.background;
+  const iframe = el.querySelector("iframe");
+  iframe.setAttribute("sandbox", "allow-scripts allow-pointer-lock");
+  iframe.referrerPolicy = "no-referrer";
+  cardRegistry.add({ iframe, card: c });
+  iframe.src = "/card-frame";
+  const shield = el.querySelector(".card-shield");
+  if (interactive) shield.classList.add("hidden"); else shield.addEventListener("click", () => openViewer(cardCtx(c)));
+  el.querySelector(".card-open").addEventListener("click", () => openViewer(cardCtx(c)));
+  el.querySelector(".card-dots").addEventListener("click", (e) => popupMenu(e.currentTarget, menuFor(cardCtx(c), [{ icon: "expand", label: "Open preview", run: () => openViewer(cardCtx(c)) }])));
+  return el;
+}
+function addMemNote(p, text) {
+  const d = document.createElement("div"); d.className = "mem-note";
+  d.innerHTML = `${ico("brain")}<span></span>`; d.querySelector("span").textContent = text; p.notes.append(d);
+}
 
 /* ---------------------------------------------------------------- approval card */
 async function sendDecision(id, allow) {
@@ -769,7 +1009,7 @@ $("composer").addEventListener("submit", async (event) => {
     saveConversations().catch((e) => toast("Could not save: " + e.message));
     const token = await getToken();
     const history = chat.messages.slice(-40).map((m) => ({ role: m.role, content: m.content }));
-    asst = { id: uuid(), role: "assistant", content: "", files: [], created_at: Date.now(), model: state.selectedModel, extra: { thinking: "", thinkMs: 0, thinkDone: false, tools: [] } };
+    asst = { id: uuid(), role: "assistant", content: "", files: [], created_at: Date.now(), model: state.selectedModel, extra: { thinking: "", thinkMs: 0, thinkDone: false, tools: [], cards: [], notes: [] } };
     chat.messages.push(asst); state.messages = chat.messages;
     const row = appendRow(asst); p = ensureParts(row.content);
     setStatus(p, "Thinking…"); area.scrollTop = area.scrollHeight;
@@ -787,7 +1027,7 @@ $("composer").addEventListener("submit", async (event) => {
       model: state.selectedModel, messages: history, thinking: prefs.thinking,
       features: { search: prefs.search, terminal: prefs.terminal && state.features.terminal, sandboxNet: !!prefs.sandboxNet && prefs.terminal && state.features.terminal },
       personalize: prefs.personalize,
-      memory: { global: prefs.personalize && prefs.globalMemory ? state.memory : [], chat: prefs.personalize && prefs.chatMemory ? chat.memory || [] : [] }
+      memory: { global: prefs.personalize && prefs.globalMemory ? state.memory : [], chat: prefs.personalize && prefs.chatMemory ? chat.memory || [] : [], globalOn: !!prefs.globalMemory, chatOn: !!prefs.chatMemory }
     };
     state.abort = ac = new AbortController();
     await streamChat(payload, token, ac.signal, (ev, d) => {
@@ -803,6 +1043,8 @@ $("composer").addEventListener("submit", async (event) => {
         area.scrollTop = area.scrollHeight;
       } else if (ev === "approval") { showApproval(p, d); setStatus(p, "Waiting for your approval…"); area.scrollTop = area.scrollHeight; }
       else if (ev === "approval_end") { endApproval(p, d); setStatus(p, "Working…"); }
+      else if (ev === "card") { asst.extra.cards.push(d); p.cards.append(buildCard(d)); area.scrollTop = area.scrollHeight; }
+      else if (ev === "memory") applyMemoryEvent(d, chat, asst, p);
       else if (ev === "file") { asst.files.push({ name: d.name, size: d.size, expires_at: d.expires_at }); p.files.append(fileCard(d)); area.scrollTop = area.scrollHeight; loadFiles(); }
       else if (ev === "notice") toast(d.text);
       else if (ev === "error") throw new Error(d.message);
@@ -822,17 +1064,27 @@ $("composer").addEventListener("submit", async (event) => {
     }
     state.busy = false; state.abort = null; setSendState(false);
     try { await saveConversations(); renderChatList(); await renderUsage(); } catch (e) { toast("Could not save: " + e.message); }
-    if (chat && asst && asst.content.trim()) updateMemory(chat);
+    if (chat && asst && asst.content.trim()) updateMemory(chat, asst, p);
   }
 });
 const thinkingStillOpen = (asst) => !!asst.extra.thinking && !asst.extra.thinkDone;
 
-async function updateMemory(chat) {
+function applyMemoryEvent(d, chat, asst, p) {   // the AI used the memory tool
+  if (d.scope === "permanent") { if (!prefs.globalMemory) return; state.memory = d.list; }
+  else if (d.scope === "chat") { if (!prefs.chatMemory) return; chat.memory = d.list; }
+  else return;
+  renderMemoryList();
+  const text = (d.change === "removed" ? "Removed from memory: " : "Saved to memory: ") + d.text;
+  asst.extra.notes.push(text); addMemNote(p, text);
+  saveConversations().catch((e) => toast("Could not save: " + e.message));
+}
+async function updateMemory(chat, asst, p) {   // automatic: after a reply, quietly learn durable facts
   if (!prefs.personalize || !(prefs.globalMemory || prefs.chatMemory)) return;
   const lastUser = [...chat.messages].reverse().find((m) => m.role === "user");
   if (!lastUser || lastUser.content.length < 20) return;
   try {
     const token = await getToken();
+    const before = { g: [...state.memory], c: [...(chat.memory || [])] };
     const r = await fetch("/api/memory/extract", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
       body: JSON.stringify({ model: state.selectedModel, messages: chat.messages.slice(-4).map((m) => ({ role: m.role, content: m.content })), global: prefs.globalMemory ? state.memory : [], chat: prefs.chatMemory ? chat.memory || [] : [] })
@@ -841,6 +1093,8 @@ async function updateMemory(chat) {
     const j = await r.json();
     if (prefs.globalMemory && Array.isArray(j.global)) state.memory = j.global;
     if (prefs.chatMemory && Array.isArray(j.chat)) chat.memory = j.chat;
+    const added = [...state.memory.filter((x) => !before.g.includes(x)), ...(chat.memory || []).filter((x) => !before.c.includes(x))];
+    if (added.length && asst && p) { const text = "Saved to memory: " + added.join("; "); asst.extra.notes.push(text); addMemNote(p, text); }
     await saveConversations(); renderMemoryList();
   } catch {}
 }
@@ -874,7 +1128,7 @@ async function renderUsage() {
   const max = Math.max(1, ...days.map((d) => d.count));
   $("usage-chart").innerHTML = days.map((d) => `<div class="bar-wrap" title="${d.count} messages"><div class="bar" style="height:${Math.max(4, (d.count / max) * 100)}%"></div></div>`).join("");
 }
-function openSettings() { $("settings-modal").classList.remove("hidden"); renderUsage(); renderMemoryList(); syncToggles(); loadFiles(); }
+function openSettings() { $("settings-modal").classList.remove("hidden"); renderUsage(); renderMemoryList(); syncToggles(); loadFiles(); checkRunner(); }
 function closeSettings() { $("settings-modal").classList.add("hidden"); }
 $("settings-open").addEventListener("click", openSettings);
 $("top-settings").addEventListener("click", openSettings);
@@ -893,7 +1147,7 @@ $("confirm-logout").addEventListener("click", async () => {
   const { error } = await state.supabase.auth.signOut();
   if (error) return toast(error.message);
   $("confirm-modal").classList.add("hidden");
-  state.user = null; state.currentChat = null; state.messages = []; state.memory = [];
+  state.user = null; state.currentChat = null; state.messages = []; state.memory = []; state.entered = false; state.dataReady = false;
   showAuth(); setAuthMessage("You have been logged out.");
 });
 $("open-sidebar").addEventListener("click", () => $("sidebar").classList.add("open"));
@@ -907,14 +1161,22 @@ async function init() {
     const response = await fetch("/api/config", { cache: "no-store" });
     const config = await response.json();
     if (!response.ok) throw new Error(config.error || "Server configuration error");
-    state.features = { terminal: false, cloud: false, xshellz: false, retentionDays: 30, ...(config.features || {}) };
+    state.features = { terminal: false, cloud: false, xshellz: false, retentionDays: 30, runnerMissing: [], ...(config.features || {}) };
+    if (Array.isArray(config.models) && config.models.length) {
+      omnirouteModels = config.models;
+      if (!omnirouteModels.some((m) => m.id === state.selectedModel)) state.selectedModel = omnirouteModels[0].id;
+      $("selected-model-name").textContent = modelLabel(state.selectedModel);
+    }
     syncToggles();
     state.supabase = createClient(config.supabaseUrl, config.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-    const { data: { session } } = await state.supabase.auth.getSession();
-    if (session?.user) { state.user = session.user; await enterApp(); } else showAuth();
+    let { data: { session } } = await state.supabase.auth.getSession();
+    if (session?.user) {
+      try { session = await ensureSmallToken(session); } catch (e) { showAuth(); setAuthMessage(e.message, true); return; }
+      state.user = session.user; await enterApp();
+    } else showAuth();
     state.supabase.auth.onAuthStateChange(async (_event, sessionNow) => {
       if (sessionNow?.user) { state.user = sessionNow.user; if (appScreen.classList.contains("hidden")) await enterApp(); }
-      else { state.user = null; showAuth(); }
+      else { state.user = null; state.entered = false; showAuth(); }
     });
   } catch (error) { showAuth(); setAuthMessage(error.message, true); }
 }
