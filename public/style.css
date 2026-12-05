@@ -309,3 +309,71 @@ a { color: var(--accent); }
 /* routing tag + progress note on tool cards */
 .tool-tag { font-size: 10.5px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; }
 .tool-note { color: var(--muted); font-size: 12px; margin-left: auto; }
+
+/* ===== "Thinking…" as quiet gray text: tap to expand ===== */
+.thinking { border: 0; background: none; border-radius: 0; margin: 0 0 8px; }
+.thinking > summary { padding: 2px 0; font-size: 13.5px; color: var(--muted); gap: 6px; width: fit-content; }
+.thinking > summary i { color: var(--muted); font-size: 12px; }
+.thinking > summary::after { margin-left: 2px; }
+.thinking > summary:hover { color: var(--text2); }
+.thinking.live > summary i { color: var(--muted); }
+.think-body { margin-top: 6px; padding: 2px 0 2px 12px; border-top: 0; border-left: 2px solid var(--border); font-size: 13.5px; max-height: 260px; }
+
+/* ===== gray "Saved to memory" lines ===== */
+.mem-notes:empty { display: none; }
+.mem-note { display: flex; align-items: flex-start; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+.mem-note i { margin-top: 3px; font-size: 11px; }
+
+/* ===== toast with an action button ===== */
+.toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+.toast-btn { border: 1px solid currentColor; background: none; color: inherit; border-radius: 8px; padding: 3px 10px; font-weight: 700; font-size: 12.5px; }
+
+/* ===== diagnostics ===== */
+.diag-card { width: min(100%, 560px); }
+.diag-text { margin: 12px 0 0; padding: 12px; background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--r); max-height: 52dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
+.diag-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.diag-actions .secondary-btn { flex: 1; }
+.runner-status { display: flex; align-items: center; gap: 9px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); font-size: 13px; }
+.rs-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: 0 0 9px; }
+.runner-status[data-s="ok"] .rs-dot { background: var(--success); }
+.runner-status[data-s="bad"] .rs-dot { background: var(--danger-text); }
+.runner-status[data-s="off"] .rs-dot { background: var(--warn); }
+.rs-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rs-btn { border: 1px solid var(--border); background: var(--chip); border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; }
+#terminal-note { white-space: pre-line; line-height: 1.55; }
+
+/* ===== viewer (artifact style) ===== */
+body.no-scroll { overflow: hidden; }
+.viewer { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; flex-direction: column; height: var(--app-h, 100dvh); }
+.v-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); border-bottom: 1px solid var(--border); background: var(--surface); }
+.v-close, .v-dots { border: 0; background: none; color: var(--text2); font-size: 17px; padding: 9px 11px; border-radius: 10px; }
+.v-close:hover, .v-dots:hover { background: var(--chip); color: var(--accent); }
+.v-title { flex: 1; min-width: 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
+.v-tabs { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
+.v-tabs button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.v-tabs button.on { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.v-body { flex: 1; min-height: 0; overflow: auto; }
+.v-code { margin: 0; padding: 14px 16px 40px; font: 13px/1.6 var(--mono); tab-size: 2; min-height: 100%; background: var(--code-bg); }
+.v-code code { font: inherit; white-space: pre; }
+.v-preview { height: 100%; }
+.pop-menu { position: fixed; z-index: 40; min-width: 190px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 6px; }
+.pop-menu button { display: flex; align-items: center; gap: 11px; width: 100%; border: 0; background: none; text-align: left; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+.pop-menu button i { width: 16px; text-align: center; color: var(--muted); }
+.pop-menu button:hover { background: var(--sel); }
+.cc-open { }
+
+/* ===== cards (AI-made live visuals) ===== */
+.cards { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.cards:empty { display: none; }
+.card-wrap { width: min(100%, calc(var(--cw, 800) * 1px)); border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); overflow: hidden; }
+.card-bar { display: flex; align-items: center; gap: 6px; padding: 5px 4px 5px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
+.card-title { font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.card-badges { flex: 1; text-align: right; font-size: 11.5px; white-space: nowrap; padding-right: 4px; }
+.card-btn { border: 0; background: none; color: var(--muted); padding: 7px 9px; border-radius: 8px; }
+.card-btn:hover { background: var(--chip); color: var(--accent); }
+.card-stage { position: relative; width: min(100%, calc(var(--w) * 1px)); aspect-ratio: var(--w) / var(--h); background: #fff; }
+.card-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.card-shield { position: absolute; inset: 0; cursor: pointer; }
+.card-wrap.full { width: 100%; height: 100%; border: 0; border-radius: 0; display: flex; flex-direction: column; background: var(--bg); }
+.card-wrap.full .card-bar { display: none; }
+.card-wrap.full .card-stage { width: 100%; max-width: none; flex: 1; aspect-ratio: auto; }
