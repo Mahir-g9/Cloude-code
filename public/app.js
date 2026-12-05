@@ -1,5 +1,6 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
+
 const $ = (id) => document.getElementById(id);
 const state = {
   supabase: null, user: null, mode: "signin", conversations: [], currentChat: null, messages: [],
