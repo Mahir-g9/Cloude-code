@@ -957,7 +957,7 @@ async function startWeb() {
     if (!Array.isArray(messages) || messages.length < 1 || messages.length > 500) return null;
     const out = [];
     for (const m of messages) {
-      if (!m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 12000) return null;
+      if (!m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 100000) return null;
       out.push({ role: m.role, content: m.content });
     }
     if (out.at(-1).role !== 'user') out.push({ role: 'user', content: 'Continue.' });
