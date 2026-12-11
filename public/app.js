@@ -738,11 +738,22 @@ function renderChatList() {
     const title = document.createElement("button");
     title.className = "chat-item-title"; title.textContent = chat.title; title.type = "button";
     title.addEventListener("click", () => openChat(chat.id));
+    const pin = document.createElement("button");
+    pin.className = "pin-chat"; pin.type = "button"; pin.innerHTML = ico(chat.pinned ? "thumbtack" : "thumbtack-slash"); pin.title = chat.pinned ? "Unpin chat" : "Pin chat";
+    pin.style.cssText = "background: none; border: 0; color: var(--muted); padding: 4px 6px; opacity: 0.6;";
+    pin.addEventListener("click", async (e) => { 
+      e.stopPropagation(); 
+      chat.pinned = !chat.pinned; 
+      renderChatList(); 
+      const token = await getToken();
+      fetch(`/api/chats/${encodeURIComponent(chat.id)}/pin`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ pinned: chat.pinned }) });
+    });
+
     const del = document.createElement("button");
     del.className = "delete-chat"; del.type = "button"; del.innerHTML = ico("trash-can"); del.title = "Delete chat";
     del.setAttribute("aria-label", "Delete " + chat.title);
     del.addEventListener("click", (e) => { e.stopPropagation(); deleteChat(chat.id); });
-    row.append(title, del); list.append(row);
+    row.append(title, pin, del); list.append(row);
   }
 }
 function createConversation(title = "New chat") {

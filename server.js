@@ -1177,6 +1177,36 @@ async function startWeb() {
     return keep.map((f) => ({ name: f.name, size: Number(f.metadata?.size) || 0, created_at: f.created_at, expires_at: expiresAt(f.created_at) }));
   }
   // Sweeps every user's folder. Runs at startup and every 6 hours.
+  
+  async function sweepChats() {
+    try {
+      await ensureBucket();
+      let removed = 0;
+      const users = (await listAll('')).filter((x) => !x.id);
+      for (const user of users) {
+        const idxPath = dataPath(user.name, 'index.json');
+        const idx = await readJson(idxPath);
+        if (!idx || !Array.isArray(idx.chats)) continue;
+        const now = Date.now();
+        const keep = [];
+        for (const chat of idx.chats) {
+          const age = now - (chat.updated_at || chat.created_at || 0);
+          if (age > RETENTION_MS && !chat.pinned) {
+            await getAdmin().storage.from(BUCKET).remove([dataPath(user.name, `chats/${chat.id}.json`)]).catch(()=>{});
+            removed++;
+          } else {
+            keep.push(chat);
+          }
+        }
+        if (keep.length !== idx.chats.length) {
+          idx.chats = keep;
+          await writeJson(idxPath, idx, 4 * 1024 * 1024);
+        }
+      }
+      if (removed) console.log(`[cloud] deleted ${removed} inactive chat(s)`);
+    } catch (e) { console.error('[cloud] chat sweep failed:', e.message); }
+  }
+
   async function sweepAll() {
     try {
       await ensureBucket();
@@ -1228,6 +1258,20 @@ async function startWeb() {
     }
   });
 
+  
+  app.get('/api/get-upload-url', async (req, res) => {
+    const user = await fileGuard(req, res); if (!user) return;
+    const filename = req.query.filename;
+    if (!filename || typeof filename !== 'string') return res.status(400).json({ error: 'Filename required.' });
+    try {
+      const safe = safeName(filename);
+      await ensureBucket();
+      const { data, error } = await getAdmin().storage.from(BUCKET).createSignedUploadUrl(`${user.id}/${safe}`);
+      if (error) throw new Error(error.message);
+      res.json({ signedUrl: data.signedUrl, path: data.path, name: safe });
+    } catch (e) { fail(res, e); }
+  });
+
   app.get('/api/files', async (req, res) => {
     const user = await fileGuard(req, res); if (!user) return;
     try { res.json({ files: await cloudList(user), quota: USER_QUOTA_BYTES, retention_days: RETENTION_DAYS }); } catch (e) { res.status(500).json({ error: e.message }); }
@@ -1248,7 +1292,7 @@ async function startWeb() {
     try { await ensureBucket(); const { error } = await getAdmin().storage.from(BUCKET).remove([`${user.id}/${name}`]); if (error) throw new Error(error.message); res.json({ ok: true }); }
     catch (e) { res.status(500).json({ error: e.message }); }
   });
-  if (CLOUD_READY) { setTimeout(sweepAll, 15000).unref(); setInterval(sweepAll, 6 * 3600000).unref(); }
+  if (CLOUD_READY) { setTimeout(() => { sweepAll(); sweepChats(); }, 15000).unref(); setInterval(() => { sweepAll(); sweepChats(); }, 6 * 3600000).unref(); }
 
   // ---------- chats + memory live in private storage, ONE SMALL FILE PER CHAT (never inside the login token) ----------
   // index.json = chat list + memory.  chats/<id>.json = one conversation. A big chat never blocks the others, saving a chat uploads
@@ -1276,8 +1320,8 @@ async function startWeb() {
     const { error } = await getAdmin().storage.from(BUCKET).upload(p, buf, { contentType: 'application/json', upsert: true });
     if (error) throw new Error(error.message);
   }
-  const entryOf = (c) => ({ id: c.id, title: String(c.title).slice(0, 200), created_at: c.created_at || 0, updated_at: c.updated_at || 0, model: c.model || '', count: c.messages.length, ut: c.messages.filter((m) => m.role === 'user' && m.created_at).map((m) => m.created_at).slice(-120) });
-  const cleanChat = (c) => ({ ...c, messages: c.messages.filter((m) => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-3000), memory: cleanList(c.memory, 12, 160) });
+  const entryOf = (c) => ({ id: c.id, title: String(c.title).slice(0, 200), created_at: c.created_at || 0, updated_at: c.updated_at || 0, model: c.model || '', pinned: !!c.pinned, count: c.messages.length, ut: c.messages.filter((m) => m.role === 'user' && m.created_at).map((m) => m.created_at).slice(-120) });
+  const cleanChat = (c) => ({ ...c, pinned: !!c.pinned, messages: c.messages.filter((m) => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-3000), memory: cleanList(c.memory, 12, 160) });
   async function importState(uid, st) {
     const chats = (st.conversations || []).filter((c) => c && chatIdOk(c.id) && typeof c.title === 'string' && Array.isArray(c.messages)).slice(0, 400).map(cleanChat);
     for (let i = 0; i < chats.length; i += 4) await Promise.all(chats.slice(i, i + 4).map((c) => writeJson(dataPath(uid, `chats/${c.id}.json`), c).catch(() => {})));
@@ -1317,6 +1361,23 @@ async function startWeb() {
       res.json({ ok: true, saved: chat.messages.length });
     } catch (e) { fail(res, e); }
   });
+  
+  app.patch('/api/chats/:id/pin', async (req, res) => {
+    const user = await fileGuard(req, res); if (!user) return;
+    if (!chatIdOk(req.params.id)) return res.status(400).json({ error: 'Bad chat id.' });
+    try {
+      await withLock(user.id, async () => {
+        const idx = await loadIndex(user.id);
+        const chat = idx.chats.find(c => c.id === req.params.id);
+        if (chat) {
+          chat.pinned = !!req.body.pinned;
+          await writeJson(dataPath(user.id, 'index.json'), idx, 4 * 1024 * 1024);
+        }
+      });
+      res.json({ ok: true });
+    } catch (e) { fail(res, e); }
+  });
+
   app.delete('/api/chats/:id', async (req, res) => {
     const user = await fileGuard(req, res); if (!user) return;
     if (!chatIdOk(req.params.id)) return res.status(400).json({ error: 'Bad chat id.' });
@@ -1565,7 +1626,7 @@ Tools: you cannot run raw shell commands. The "command" tool takes ONE command l
       const middle = messages.slice(10, -10);
       try {
         const summaryRes = await client.messages.create({
-          model: 'gc/gemini-2.5-pro',
+          model: model, // Use the same model the user selected
           max_tokens: 500,
           system: 'Summarize the following conversation briefly. Keep all technical details, variable names, and file names intact.',
           messages: middle
