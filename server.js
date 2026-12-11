@@ -1015,7 +1015,13 @@ async function startWeb() {
     if ([401, 402, 403, 404].includes(st) || /credential|not connected|no provider|unknown model|model not found|subscription|plan|unauthori[sz]ed|forbidden/.test(msg)) return 'not available on this account';
     return 'it rejected the request';
   }
-  const client = new Anthropic({ baseURL: process.env.CLAUDE_API_BASE_URL, apiKey: process.env.CLAUDE_API_KEY });
+  const client = new Anthropic({ 
+  baseURL: process.env.CLAUDE_API_BASE_URL, 
+  apiKey: process.env.CLAUDE_API_KEY,
+  defaultHeaders: {
+    'Authorization': `Bearer ${process.env.CLAUDE_API_KEY}`
+  }
+});
   async function createWithFailover(first, params) {   // one-shot (non-streaming) call that also switches model when one is busy
     const order = first === 'auto' || !first ? buildChain('auto') : [first, ...buildChain('auto').filter((id) => id !== first)];
     let lastErr;
