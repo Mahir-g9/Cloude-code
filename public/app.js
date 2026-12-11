@@ -644,6 +644,7 @@ async function enterApp() {
   renderChatList(); renderMessages(); renderMemoryList(); syncToggles();
   $("top-title").textContent = "New chat";
   await renderUsage();
+  loadCreditsDashboard();
 }
 
 /* ---------------------------------------------------------------- storage: chats live in private cloud storage, NOT inside the login token */
@@ -1139,7 +1140,8 @@ $("composer").addEventListener("submit", async (event) => {
       chat.updated_at = Date.now();
     }
     state.busy = false; state.abort = null; setSendState(false);
-    try { await saveConversations(); renderChatList(); await renderUsage(); } catch (e) { toast("Could not save: " + e.message); }
+    try { await saveConversations(); renderChatList(); await renderUsage();
+  loadCreditsDashboard(); } catch (e) { toast("Could not save: " + e.message); }
     if (chat && asst && asst.content.trim()) updateMemory(chat, asst, p);
   }
 });
@@ -1188,7 +1190,8 @@ async function deleteChat(id) {
   if (!confirm("Delete this conversation and its messages?")) return;
   state.conversations = state.conversations.filter((c) => c.id !== id);
   if (state.currentChat === id) { state.currentChat = null; state.messages = []; $("top-title").textContent = "New chat"; renderMessages(); }
-  try { if (state.persist && state.dataReady) await sendJson("DELETE", `/api/chats/${encodeURIComponent(id)}`); renderChatList(); await renderUsage(); toast("Conversation deleted"); }
+  try { if (state.persist && state.dataReady) await sendJson("DELETE", `/api/chats/${encodeURIComponent(id)}`); renderChatList(); await renderUsage();
+  loadCreditsDashboard(); toast("Conversation deleted"); }
   catch (error) { toast("Could not delete conversation: " + error.message); }
 }
 async function renderUsage() {
@@ -1306,10 +1309,3 @@ async function loadCreditsDashboard() {
     `;
   } catch (e) { console.error('Failed to load credits:', e); }
 }
-
-// Load it when the app opens
-const originalEnterApp = window.enterApp;
-window.enterApp = async function() {
-  await originalEnterApp.apply(this, arguments);
-  loadCreditsDashboard();
-};
