@@ -1055,14 +1055,15 @@ async function startWeb() {
     return user;
   }
   function validateMessages(messages) {
-    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 40) return null;
-    const out = [];
-    for (const m of messages) {
-      if (!m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 12000) return null;
-      out.push({ role: m.role, content: m.content });
-    }
-    return out.at(-1).role === 'user' ? out : null;
+  if (!Array.isArray(messages) || messages.length < 1 || messages.length > 500) return null;
+  const out = [];
+  for (const m of messages) {
+    if (!m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 100000) return null;
+    out.push({ role: m.role, content: m.content });
   }
+  if (out.at(-1).role !== 'user') out.push({ role: 'user', content: 'Continue.' });
+  return out;
+}
 
   // ---------- web search: tries several providers in order and uses the first that returns results ----------
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
@@ -1501,6 +1502,31 @@ Tools: you cannot run raw shell commands. The "command" tool takes ONE command l
 
   // ---------- streaming chat ----------
   async function streamRound(params, signal, send, beforeText) {
+    // 🚀 INFINITE CONTEXT COMPRESSOR
+    let finalMessages = messages;
+    if (messages.length > 24) {
+      console.log('Compressing history to save context...');
+      const firstTen = messages.slice(0, 10);
+      const lastTen = messages.slice(-10);
+      const middle = messages.slice(10, -10);
+      try {
+        const summaryRes = await client.messages.create({
+          model: 'gc/gemini-2.5-pro',
+          max_tokens: 500,
+          system: 'Summarize the following conversation briefly. Keep all technical details, variable names, and file names intact.',
+          messages: middle
+        });
+        const summaryText = summaryRes.content[0].text;
+        finalMessages = [
+          ...firstTen,
+          { role: 'assistant', content: '[Summary of previous conversation: ' + summaryText + ']' },
+          ...lastTen
+        ];
+      } catch (err) {
+        console.error('Compression failed, using full history:', err);
+      }
+    }
+
     const stream = await client.messages.create({ ...params, stream: true }, { signal });
     const blocks = [];
     let stopReason = null, usage = null, startedText = false;
