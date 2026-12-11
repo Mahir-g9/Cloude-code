@@ -1937,7 +1937,7 @@ Tools: you cannot run raw shell commands. The "command" tool takes ONE command l
     } catch (error) {
       if (!ac.signal.aborted) {
         console.error('Chat API error:', error.status || '', error.message);
-        send('error', { message: error.status === 401 ? 'AI provider authentication failed. Check CLAUDE_API_KEY.' : error.message || 'The AI request failed.' });
+        send('error', { message: error.status === 401 ? 'AI provider error (Check Render logs for the exact model that failed).' : error.message || 'The AI request failed.' });
       }
     } finally {
       clearInterval(ping);
