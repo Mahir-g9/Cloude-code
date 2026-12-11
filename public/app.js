@@ -1257,3 +1257,59 @@ async function init() {
   } catch (error) { showAuth(); setAuthMessage(error.message, true); }
 }
 init();
+
+
+// ==========================================
+// PREMIUM USAGE DASHBOARD UI
+// ==========================================
+async function loadCreditsDashboard() {
+  try {
+    const token = await getToken();
+    const res = await fetch('/api/credits', { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return;
+    const data = await res.json();
+    
+    // Create the UI element
+    let widget = document.getElementById('credits-widget');
+    if (!widget) {
+      widget = document.createElement('div');
+      widget.id = 'credits-widget';
+      widget.style.cssText = 'padding: 12px; margin: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); font-size: 12px;';
+      
+      // Insert into the sidebar above the user profile
+      const sideBottom = document.querySelector('.side-bottom');
+      if (sideBottom) sideBottom.before(widget);
+      else document.body.appendChild(widget);
+    }
+
+    const makeBar = (label, used, max) => {
+      const pct = Math.min(100, (used / max) * 100);
+      return `
+        <div style="margin-bottom: 8px;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--text2);">
+            <span>${label}</span>
+            <span>${used} / ${max} used</span>
+          </div>
+          <div style="height: 6px; background: var(--chip); border-radius: 3px; overflow: hidden;">
+            <div style="height: 100%; width: ${pct}%; background: ${pct > 80 ? 'var(--danger)' : 'var(--accent)'}; border-radius: 3px; transition: width 1s ease-in-out;"></div>
+          </div>
+        </div>
+      `;
+    };
+
+    widget.innerHTML = `
+      <div style="font-weight: 800; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+        <i class="fa-solid fa-bolt" style="color: var(--accent);"></i> Premium Credits
+      </div>
+      ${makeBar('Claude (Kiro)', data.kiro.used, data.kiro.max_limit)}
+      ${makeBar('GitHub Copilot', data.github.used, data.github.max_limit)}
+    `;
+  } catch (e) { console.error('Failed to load credits:', e); }
+}
+
+// Load it when the app opens
+const originalEnterApp = window.enterApp;
+window.enterApp = async function() {
+  await originalEnterApp.apply(this, arguments);
+  loadCreditsDashboard();
+};

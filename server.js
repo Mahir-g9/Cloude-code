@@ -1211,6 +1211,23 @@ async function startWeb() {
     try { return await authUser(req, false); } catch (e) { res.status(e.status || 500).json({ error: e.message }); return null; }
   };
   const fileName = (q) => { const n = String(q || ''); return n && n.length <= 120 && !n.includes('/') && !n.includes('\\') && !n.startsWith('.') ? n : null; };
+  
+  // ---------- credits API for the dashboard ----------
+  app.get('/api/credits', async (req, res) => {
+    try {
+      const user = await authUser(req, false);
+      const { data, error } = await getAdmin().from('credit_tracker').select('*');
+      if (error) throw new Error(error.message);
+      
+      const kr = data.find(x => x.provider === 'kr') || { used: 0, max_limit: 50 };
+      const gh = data.find(x => x.provider === 'gh') || { used: 0, max_limit: 50 };
+      
+      res.json({ kiro: kr, github: gh });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   app.get('/api/files', async (req, res) => {
     const user = await fileGuard(req, res); if (!user) return;
     try { res.json({ files: await cloudList(user), quota: USER_QUOTA_BYTES, retention_days: RETENTION_DAYS }); } catch (e) { res.status(500).json({ error: e.message }); }
