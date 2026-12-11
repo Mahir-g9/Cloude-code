@@ -994,7 +994,7 @@ async function startWeb() {
     ['Antigravity', 'antigravity/claude-3.5-sonnet'], ['Antigravity', 'antigravity/gemini-1.5-pro'],
     ['GitHub Copilot', 'gh/gpt-5'], ['GitHub Copilot', 'gh/claude-4.5-sonnet'], ['GitHub Copilot', 'gh/gemini-3.1-pro-preview'],
     ['xAI', 'xai/grok-2'], ['xAI', 'xai/grok-beta'],
-    ['Gemini CLI', 'gc/gemini-3-flash-preview'], ['Gemini CLI', 'gc/gemini-2.5-pro']
+    ['Gemini CLI', 'gc/gemini-3-flash-preview'], ['Gemini CLI', 'gc/gemini-2.5-pro'], ['Google AI Studio', 'gemini/gemini-2.5-pro'], ['Google AI Studio', 'gemini/gemini-1.5-pro']
   ];
   // Order that Auto tries models in (best at following instructions and calling tools first). Models not listed here are tried last.
   // The last entry 'auto' is OmniRoute's own router, used as a final attempt.
