@@ -1373,3 +1373,121 @@ document.addEventListener('change', (e) => {
     }
   }
 }, true);
+
+
+// ==========================================
+// PREMIUM ATTACHMENT UI (Bottom Sheet)
+// ==========================================
+function setupAttachmentUI() {
+  if (document.getElementById('attach-sheet')) return;
+
+  // 1. Create the + Button
+  const composerBottom = document.querySelector('.composer-bottom');
+  if (!composerBottom) return;
+
+  const plusBtn = document.createElement('button');
+  plusBtn.type = 'button';
+  plusBtn.className = 'icon-btn';
+  plusBtn.innerHTML = '<i class="fa-solid fa-plus"></i>';
+  plusBtn.style.cssText = 'font-size: 20px; margin-right: 8px; color: var(--text2);';
+  
+  // Insert + button at the start of the composer bottom
+  composerBottom.insertBefore(plusBtn, composerBottom.firstChild);
+
+  // 2. Create the Bottom Sheet HTML
+  const sheet = document.createElement('div');
+  sheet.id = 'attach-sheet';
+  sheet.style.cssText = 'position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; display: none; opacity: 0; transition: opacity 0.3s;';
+  
+  sheet.innerHTML = `
+    <div style="position: absolute; bottom: 0; left: 0; width: 100%; background: var(--bg); border-radius: 24px 24px 0 0; padding: 20px; transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-sizing: border-box;">
+      <div style="width: 40px; height: 5px; background: var(--border); border-radius: 3px; margin: 0 auto 20px;"></div>
+      
+      <h3 style="margin: 0 0 20px 0; text-align: center; font-size: 18px; font-weight: 700; color: var(--text);">Add to chat</h3>
+      
+      <div style="display: flex; gap: 12px; margin-bottom: 24px;">
+        <!-- Camera -->
+        <button type="button" class="attach-opt" data-type="camera" style="flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 0; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text);">
+          <div style="width: 48px; height: 48px; border-radius: 50%; background: var(--chip); display: grid; place-items: center; font-size: 20px;"><i class="fa-solid fa-camera"></i></div>
+          <span style="font-size: 14px; font-weight: 600;">Camera</span>
+        </button>
+        <!-- Photos -->
+        <button type="button" class="attach-opt" data-type="photos" style="flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 0; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text);">
+          <div style="width: 48px; height: 48px; border-radius: 50%; background: var(--chip); display: grid; place-items: center; font-size: 20px;"><i class="fa-solid fa-image"></i></div>
+          <span style="font-size: 14px; font-weight: 600;">Photos</span>
+        </button>
+        <!-- Files -->
+        <button type="button" class="attach-opt" data-type="files" style="flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 0; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text);">
+          <div style="width: 48px; height: 48px; border-radius: 50%; background: var(--chip); display: grid; place-items: center; font-size: 20px;"><i class="fa-solid fa-file"></i></div>
+          <span style="font-size: 14px; font-weight: 600;">Files</span>
+        </button>
+      </div>
+      
+      <!-- Hidden File Inputs -->
+      <input type="file" id="input-camera" accept="image/*" capture="environment" style="display:none;">
+      <input type="file" id="input-photos" accept="image/*" style="display:none;">
+      <input type="file" id="input-files" style="display:none;">
+    </div>
+  `;
+  
+  document.body.appendChild(sheet);
+
+  const sheetInner = sheet.querySelector('div');
+
+  // 3. Open/Close Logic
+  plusBtn.addEventListener('click', () => {
+    sheet.style.display = 'block';
+    // Trigger reflow to ensure transition plays
+    void sheet.offsetWidth;
+    sheet.style.opacity = '1';
+    sheetInner.style.transform = 'translateY(0)';
+  });
+
+  sheet.addEventListener('click', (e) => {
+    if (e.target === sheet) {
+      sheet.style.opacity = '0';
+      sheetInner.style.transform = 'translateY(100%)';
+      setTimeout(() => { sheet.style.display = 'none'; }, 300);
+    }
+  });
+
+  // 4. Connect buttons to file inputs
+  const closeSheet = () => {
+    sheet.style.opacity = '0';
+    sheetInner.style.transform = 'translateY(100%)';
+    setTimeout(() => { sheet.style.display = 'none'; }, 300);
+  };
+
+  sheet.querySelectorAll('.attach-opt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const type = btn.dataset.type;
+      if (type === 'camera') document.getElementById('input-camera').click();
+      if (type === 'photos') document.getElementById('input-photos').click();
+      if (type === 'files') document.getElementById('input-files').click();
+      closeSheet();
+    });
+  });
+
+  // 5. Handle the file selection with our Direct Upload logic!
+  ['input-camera', 'input-photos', 'input-files'].forEach(id => {
+    document.getElementById(id).addEventListener('change', (e) => {
+      if (e.target.files.length > 0) {
+        const file = e.target.files[0];
+        // Calls the function we made in Update 4
+        if (typeof handleDirectUpload === 'function') {
+          handleDirectUpload(file);
+        } else {
+          toast("Upload logic not found.");
+        }
+        e.target.value = ''; // Reset input
+      }
+    });
+  });
+}
+
+// Run when the app starts
+const originalDecorate = window.decorateStaticUI;
+window.decorateStaticUI = function() {
+  if (originalDecorate) originalDecorate();
+  setupAttachmentUI();
+};
