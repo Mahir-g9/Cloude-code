@@ -1320,3 +1320,56 @@ async function loadCreditsDashboard() {
     `;
   } catch (e) { console.error('Failed to load credits:', e); }
 }
+
+
+// ==========================================
+// UPDATE 4: DIRECT-TO-SUPABASE UPLOADS
+// Bypasses Render's RAM limit by uploading directly from the browser
+// ==========================================
+async function handleDirectUpload(file) {
+  try {
+    toast("Getting secure upload link...");
+    const token = await getToken();
+    
+    // 1. Get the signed URL from Render
+    const res = await fetch(`/api/get-upload-url?filename=${encodeURIComponent(file.name)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) throw new Error("Could not get upload URL.");
+    const { signedUrl, name } = await res.json();
+    
+    // 2. Upload directly to Supabase
+    toast("Uploading file directly to cloud...");
+    const uploadRes = await fetch(signedUrl, {
+      method: 'PUT',
+      body: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream' }
+    });
+    if (!uploadRes.ok) throw new Error("Upload failed at Supabase.");
+    
+    // 3. Tell the AI the file is ready
+    toast("File uploaded successfully!");
+    const input = document.getElementById('message-input');
+    if (input) {
+      input.value = `I just uploaded a file named "${name}". Please analyze it.`;
+      // Trigger the send button
+      const sendBtn = document.getElementById('send-btn');
+      if (sendBtn) sendBtn.click();
+    }
+  } catch (e) {
+    toast("Upload error: " + e.message);
+  }
+}
+
+// Attach this to any file inputs on the page
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.type === 'file' && e.target.files.length > 0) {
+    const file = e.target.files[0];
+    // Only intercept if it's not already handled by the old code
+    if (window.preventDefaultFileUpload) {
+      e.preventDefault();
+      e.stopPropagation();
+      handleDirectUpload(file);
+    }
+  }
+}, true);
