@@ -1618,7 +1618,7 @@ Tools: you cannot run raw shell commands. The "command" tool takes ONE command l
     try { user = await authUser(req); } catch (e) { return res.status(e.status || 401).json({ error: e.message }); }
 
     const body = req.body || {};
-    const model = 'gc/gemini-2.5-pro'; // FORCED GEMINI
+    const model = body.model;
     if (!MODEL_IDS.has(model)) return res.status(400).json({ error: 'Choose a supported model.' });
     const messages = validateMessages(body.messages);
     if (!messages) return res.status(400).json({ error: 'Invalid message history, or the latest message is not from you.' });
