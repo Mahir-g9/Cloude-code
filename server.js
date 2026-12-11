@@ -954,7 +954,7 @@ async function startWeb() {
     return user;
   }
   function validateMessages(messages) {
-    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 40) return null;
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 500) return null;
     const out = [];
     for (const m of messages) {
       if (!m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 12000) return null;
