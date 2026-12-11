@@ -1519,30 +1519,7 @@ Tools: you cannot run raw shell commands. The "command" tool takes ONE command l
 
   // ---------- streaming chat ----------
   async function streamRound(params, signal, send, beforeText) {
-    // 🚀 INFINITE CONTEXT COMPRESSOR
-    let finalMessages = messages;
-    if (messages.length > 24) {
-      console.log('Compressing history to save context...');
-      const firstTen = messages.slice(0, 10);
-      const lastTen = messages.slice(-10);
-      const middle = messages.slice(10, -10);
-      try {
-        const summaryRes = await client.messages.create({
-          model: 'gc/gemini-2.5-pro',
-          max_tokens: 500,
-          system: 'Summarize the following conversation briefly. Keep all technical details, variable names, and file names intact.',
-          messages: middle
-        });
-        const summaryText = summaryRes.content[0].text;
-        finalMessages = [
-          ...firstTen,
-          { role: 'assistant', content: '[Summary of previous conversation: ' + summaryText + ']' },
-          ...lastTen
-        ];
-      } catch (err) {
-        console.error('Compression failed, using full history:', err);
-      }
-    }
+    
 
     const stream = await client.messages.create({ ...params, stream: true }, { signal });
     const blocks = [];
