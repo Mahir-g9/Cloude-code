@@ -960,7 +960,8 @@ async function startWeb() {
       if (!m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || !m.content.trim() || m.content.length > 12000) return null;
       out.push({ role: m.role, content: m.content });
     }
-    return out.at(-1).role === 'user' ? out : null;
+    if (out.at(-1).role !== 'user') out.push({ role: 'user', content: 'Continue.' });
+    return out;
   }
 
   // ---------- web search: tries several providers in order and uses the first that returns results ----------
