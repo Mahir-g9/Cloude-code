@@ -777,12 +777,24 @@ function openCreateAI(profileId = activeOtherProfile()?.id || null) {
   let modal = $("create-ai-modal");
   if (!modal) {
     modal = document.createElement("div"); modal.id = "create-ai-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Groq</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Groq"></label><label class="field"><span>API key</span><input name="key" type="password" autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code. Re-enter it after a page reload.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
+    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Gemini, Groq, and OpenAI</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Gemini, Groq, ChatGPT…"></label><label class="field"><span>API key</span><input name="key" type="password" autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code. Re-enter it after a page reload.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
     document.body.append(modal);
     modal.addEventListener("click", (e) => {
       if (e.target === modal || e.target.closest("[data-close]")) {
         modal.classList.add("hidden"); editingProviderProfileId = null;
       }
+    });
+    const nameInput = modal.querySelector('[name="name"]');
+    const urlInput = modal.querySelector('[name="url"]');
+    nameInput.addEventListener("input", () => {
+      const suggested = providerBaseUrlForName(nameInput.value);
+      if (suggested && (!urlInput.value || urlInput.value === urlInput.dataset.autoSuggested)) {
+        urlInput.value = suggested;
+        urlInput.dataset.autoSuggested = suggested;
+      }
+    });
+    urlInput.addEventListener("input", () => {
+      if (urlInput.value !== urlInput.dataset.autoSuggested) urlInput.dataset.autoSuggested = "";
     });
     modal.querySelector("form").addEventListener("submit", createAIProfile);
   }
@@ -791,6 +803,7 @@ function openCreateAI(profileId = activeOtherProfile()?.id || null) {
   modal.querySelector("h2").textContent = profile ? "Edit AI" : "Create AI";
   modal.querySelector('[name="name"]').value = profile?.name || "";
   modal.querySelector('[name="url"]').value = profile?.baseUrl || "";
+  modal.querySelector('[name="url"]').dataset.autoSuggested = "";
   modal.querySelector('[name="key"]').value = "";
   const hasSessionKey = profile && state.providerSecrets.has(profile.id);
   modal.querySelector('[name="key"]').required = !hasSessionKey;
@@ -799,6 +812,14 @@ function openCreateAI(profileId = activeOtherProfile()?.id || null) {
     : "New models start unchecked; include only the models you want in chat.";
   modal.querySelector('[type="submit"]').textContent = profile ? "Save changes and fetch models" : "Fetch models";
   modal.classList.remove("hidden");
+}
+function providerBaseUrlForName(name) {
+  const normalized = name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  if (normalized.includes("gemini")) return "https://generativelanguage.googleapis.com/v1beta/openai";
+  if (normalized.includes("groq")) return "https://api.groq.com/openai/v1";
+  if (normalized.includes("chatgpt") || normalized.includes("openai")) return "https://api.openai.com/v1";
+  if (normalized.includes("pollination")) return "https://gen.pollinations.ai/v1";
+  return "";
 }
 async function createAIProfile(event) {
   event.preventDefault();
@@ -813,9 +834,7 @@ async function createAIProfile(event) {
     if (!models.length) throw new Error("The provider returned no models.");
     const normalizedUrl = normalizeProviderBaseUrl(baseUrl);
     const editingProfile = providerProfile(editingId);
-    const collision = providerPrefs.profiles.find((p) => p.baseUrl === normalizedUrl && p.id !== editingProfile?.id);
-    if (collision) throw new Error(`Another AI profile already uses ${normalizedUrl}.`);
-    let profile = editingProfile || collision || providerPrefs.profiles.find((p) => p.baseUrl === normalizedUrl);
+    let profile = editingProfile;
     if (profile) {
       profile.name = form.elements.name.value.trim() || new URL(normalizedUrl).hostname;
       profile.baseUrl = normalizedUrl;

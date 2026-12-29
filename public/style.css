@@ -468,3 +468,18 @@ body.no-scroll { overflow: hidden; }
 .quiz-options .field { margin-top: 0; }
 .quiz-options select { width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); }
 .quiz-card .modal-actions { margin-top: 8px; }
+
+/* Custom provider screens use the full workspace instead of floating dialogs. */
+.custom-theme #settings-modal,
+.custom-theme #provider-album-modal,
+.custom-theme #create-ai-modal { padding: 0; place-items: stretch; background: var(--bg); }
+.custom-theme #settings-modal > .modal-card,
+.custom-theme #provider-album-modal > .modal-card,
+.custom-theme #create-ai-modal > .modal-card {
+  width: 100%; height: var(--app-h, 100dvh); max-height: none; border: 0; border-radius: 0;
+  padding: max(18px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+.custom-theme #provider-album-modal > .provider-modal { display: flex; flex-direction: column; }
+.custom-theme #provider-album-modal .provider-model-list { flex: 1; max-height: none; min-height: 0; }
+.custom-theme #provider-album-modal .provider-album-tabs { overflow-x: auto; flex-wrap: nowrap; }
+.custom-theme #provider-album-modal .provider-album-tab { min-width: 140px; }
