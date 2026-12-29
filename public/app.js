@@ -134,9 +134,13 @@ function whyNetwork(info) {
   return out.join(" ");
 }
 function whyStatus(info, status) {
+  if (status === 401) {
+    if (new URL(info.url, location.href).origin !== location.origin) return "The provider rejected its API key or authorization. Check that provider's key in Settings; this does not mean your Cloud Code login expired.";
+    return "Your Cloud Code login expired or is invalid. Sign out and sign in again.";
+  }
   const t = {
     431: info.authBytes > 8000 ? `Request headers too large. The login token is ${kb(info.authBytes)} (servers allow about 16 KB). Old chats stored inside it cause this. Reload: the app moves them out automatically.` : "Request headers too large.",
-    413: "The request body is too large for the server.", 401: "Your login expired or is invalid. Sign out and sign in again.",
+    413: "The request body is too large for the server.",
     403: "The server refused this request.", 404: "That address does not exist on the server. The deployed server.js may be an old version.",
     429: "Too many requests. Wait a minute.", 500: "The server hit an error. Check the Render logs.",
     502: "The server could not reach something it depends on (OmniRoute, the ngrok tunnel or Supabase). Check that they are running.",
@@ -1884,9 +1888,15 @@ async function readProviderSSE(response, signal, onText) {
       const ix = Number(part.index) || 0;
       let call = calls.get(ix);
       if (!call) { call = { id: part.id || uuid(), type: "function", function: { name: "", arguments: "" } }; calls.set(ix, call); }
-      if (part.id) call.id = part.id;
-      if (part.function?.name) call.function.name += part.function.name;
-      if (part.function?.arguments) call.function.arguments += part.function.arguments;
+      for (const [key, value] of Object.entries(part)) {
+        if (key === "index") continue;
+        if (key === "function") {
+          for (const [functionKey, functionValue] of Object.entries(value || {})) {
+            if (functionKey === "name" || functionKey === "arguments") call.function[functionKey] += functionValue;
+            else call.function[functionKey] = functionValue;
+          }
+        } else if (value !== undefined) call[key] = value;
+      }
     }
     if (event.choices?.[0]?.finish_reason) calls.finishReason = event.choices[0].finish_reason;
   };
@@ -2247,7 +2257,7 @@ $("composer").addEventListener("submit", async (event) => {
       if (thinkingStillOpen(asst)) asst.extra.thinkDone = true;
       if (!asst.content.trim() && asst.files.length) asst.content = "Saved to your files: " + asst.files.map((f) => f.name).join(", ");
       if (!asst.files.length) delete asst.files;
-      const keep = asst.content.trim().length > 0;
+      const keep = asst.content.trim().length > 0 || asst.files.length > 0 || asst.extra.cards.length > 0;
       if (!keep) { chat.messages = chat.messages.filter((m) => m !== asst); state.messages = chat.messages; }
       if (p) { setStatus(p, null); if (keep) { const c = p.body.parentElement; setBody(p, asst.content, false); setThink(p, asst.extra.thinking, asst.extra.thinkMs, false); addActions(c, asst); } else renderMessages(); }
       chat.updated_at = Date.now();
