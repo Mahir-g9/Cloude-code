@@ -483,5 +483,5 @@ body.no-scroll { overflow: hidden; }
 }
 .custom-theme #provider-album-modal > .provider-modal { display: flex; flex-direction: column; }
 .custom-theme #provider-album-modal .provider-model-list { flex: 1; max-height: none; min-height: 0; }
-.custom-theme #provider-album-modal .provider-album-tabs { overflow-x: auto; flex-wrap: nowrap; }
+.custom-theme #provider-album-modal .provider-album-tabs { overflow: visible; flex-wrap: wrap; }
 .custom-theme #provider-album-modal .provider-album-tab { min-width: 140px; }
