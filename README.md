@@ -1,22 +1,32 @@
 # Cloud Code
 
 ## Files
-- `server.js` — Express server, Supabase session verification and Anthropic SDK proxy
+- `server.js` — Express server, Supabase session verification, Cloud-mode Anthropic proxy and private file storage
 - `package.json` — Node dependencies
-- `public/index.html` — authentication, chat, model picker and settings
-- `public/style.css` — responsive UI
-- `public/app.js` — Supabase Auth, searchable model selection and saved conversations
+- `public/index.html` — authentication, chat, model picker, Puter.js and settings
+- `public/style.css` — responsive UI and Gemini monochrome theme
+- `public/app.js` — Supabase Auth, provider/model selection, streaming chat and saved conversations
 
 ## Render environment variables
 Supabase: `SUPABASE_URL`, `SUPABASE_ANON_KEY`
 
-Anthropic-compatible API: `CLAUDE_API_BASE_URL`, `CLAUDE_API_KEY`
+Cloud provider: `CLAUDE_API_BASE_URL`, `CLAUDE_API_KEY`
 
 Render build command: `npm install`
 Render start command: `npm start`
 
-The backend uses the Anthropic SDK with the supplied custom base URL and API key. It uses dynamic `import()` because the server entry point is CommonJS. The API key is never sent to the browser.
+## AI providers
 
-The chat model selector includes all 35 supplied model IDs, grouped by provider, with a searchable input. Selection is remembered per conversation. The server validates the selected model and verifies the user's Supabase access token before forwarding chat history to the provider.
+Settings offers three modes:
 
-No SQL, `.env`, `.env.example`, YAML or YML files are included. Chat history uses Supabase Auth `user_metadata`, which is only suitable for small amounts of data and not unlimited chat archives. `SUPABASE_SERVICE_KEY`, `SUPABASE_PASSWORD`, `SUPABASE_DB_HOST`, and `SUPABASE_DB_USER` are not used.
+- **Cloud** keeps the existing server-side Anthropic-compatible provider and model list.
+- **Gemini** fetches `flash-lite` models from Google's OpenAI-compatible API and streams chat directly from the browser. The default Auto order prefers `gemini-3.5-flash-lite`; retries busy/rate-limited models four times before cooling them down and trying the next candidate.
+- **Other** creates OpenAI-compatible profiles (including Groq) using a base URL and API key. Its Models album lists profiles and models, newest first.
+
+Gemini and Other keys are held in page memory only and sent directly from the browser to the provider; Cloud Code does not store or proxy them. Re-enter keys after reloading. Model catalogs do not report account pricing, so Flash Lite entries are free-tier candidates, not a guarantee of free usage. Custom endpoints must be public HTTPS URLs, allow browser CORS, and support OpenAI-compatible `/models` and `/chat/completions` endpoints and function calling. Streaming is preferred, with a non-streaming fallback when the provider rejects streaming.
+
+Puter.js supplies browser-side AI and file APIs without an API key. Non-Cloud tools are restricted to public GitHub REST reads, user-added skills, memory, and Supabase artifact saving; they do not execute arbitrary shell commands or access Termux. Public GitHub files can be read without `git` or `npm`; private repositories require a separate authorization flow, which is not included.
+
+Image attachments are enabled only for models the app recognizes as image-capable and are limited to 5 MB. This is a model-name-based capability check because most `/models` APIs do not publish input-modality metadata.
+
+No SQL, `.env`, `.env.example`, YAML or YML files are included. Chat history and artifacts use private Supabase Storage. `SUPABASE_SERVICE_KEY` is required for cloud persistence; `SUPABASE_PASSWORD`, `SUPABASE_DB_HOST`, and `SUPABASE_DB_USER` are not used.

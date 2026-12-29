@@ -973,15 +973,17 @@ async function startWeb() {
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", 'https://cdn.jsdelivr.net'],
+        scriptSrc: ["'self'", 'https://cdn.jsdelivr.net', 'https://js.puter.com'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdnjs.cloudflare.com'],
         imgSrc: ["'self'", 'data:', 'https:'],
-        connectSrc: ["'self'", 'https://*.supabase.co', 'wss://*.supabase.co'],
+        connectSrc: ["'self'", 'https://*.supabase.co', 'wss://*.supabase.co', 'https://api.puter.com', 'https://puter.com', 'https://*.puter.com', 'https://api.github.com', 'https://raw.githubusercontent.com', 'https://generativelanguage.googleapis.com', 'https:'],
         fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com', 'https://cdnjs.cloudflare.com']
       }
     }
   }));
   app.use('/api/chats', express.json({ limit: '16mb' }));     // a saved chat can be large (gzip is accepted too); everything else stays small
+  app.use('/api/chat', express.json({ limit: '8mb' }));
+  app.use('/api/files', express.json({ limit: '12mb' }));
   app.use(express.json({ limit: '400kb' }));
 
   // ======================= EDIT THE MODEL LIST HERE: the app's model menu updates by itself =======================
@@ -1281,6 +1283,15 @@ async function startWeb() {
   app.get('/api/files', async (req, res) => {
     const user = await fileGuard(req, res); if (!user) return;
     try { res.json({ files: await cloudList(user), quota: USER_QUOTA_BYTES, retention_days: RETENTION_DAYS }); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  app.post('/api/files', async (req, res) => {
+    const user = await fileGuard(req, res); if (!user) return;
+    const name = req.body?.name, content = req.body?.content;
+    if (typeof name !== 'string' || typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > 8_000_000) return res.status(400).json({ error: 'A file name and text content under 8 MB are required.' });
+    try {
+      const file = await cloudSave(user, safeName(name), Buffer.from(content, 'utf8'));
+      res.json({ ok: true, file });
+    } catch (e) { fail(res, e); }
   });
   app.get('/api/files/url', async (req, res) => {
     const user = await fileGuard(req, res); if (!user) return;
@@ -1622,6 +1633,20 @@ Tools: you cannot run raw shell commands. The "command" tool takes ONE command l
     if (!MODEL_IDS.has(model)) return res.status(400).json({ error: 'Choose a supported model.' });
     const messages = validateMessages(body.messages);
     if (!messages) return res.status(400).json({ error: 'Invalid message history, or the latest message is not from you.' });
+    if (body.attachment !== undefined) {
+      const match = typeof body.attachment?.dataUrl === 'string'
+        ? body.attachment.dataUrl.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+=*)$/)
+        : null;
+      if (!match) return res.status(400).json({ error: 'Only PNG, JPEG, GIF, and WebP image attachments are supported.' });
+      const image = Buffer.from(match[2], 'base64');
+      if (!image.length || image.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'Image attachments must be under 5 MB.' });
+      const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+      if (!lastUser) return res.status(400).json({ error: 'Attach an image to a user message.' });
+      lastUser.content = [
+        { type: 'text', text: lastUser.content },
+        { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }
+      ];
+    }
 
     // 🚀 INFINITE CONTEXT COMPRESSOR
     let finalMessages = messages;
