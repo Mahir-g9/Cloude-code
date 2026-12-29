@@ -38,13 +38,28 @@ const state = {
 };
 const ico = (name, style = "solid") => `<i class="fa-${style} fa-${name}" aria-hidden="true"></i>`;
 function setSecretVisibility(input, button, visible) {
+  const hadFocus = document.activeElement === input;
+  let selectionStart = null, selectionEnd = null;
+  if (hadFocus) {
+    try { selectionStart = input.selectionStart; selectionEnd = input.selectionEnd; } catch {}
+    input.blur();
+  }
+  input.setAttribute("type", visible ? "text" : "password");
   input.type = visible ? "text" : "password";
+  input.setAttribute("inputmode", "text");
   button.innerHTML = ico(visible ? "eye-slash" : "eye");
   button.setAttribute("aria-label", `${visible ? "Hide" : "Show"} API key`);
   button.title = `${visible ? "Hide" : "Show"} API key`;
   button.setAttribute("aria-pressed", String(visible));
+  if (hadFocus) requestAnimationFrame(() => {
+    input.focus({ preventScroll: true });
+    if (visible && Number.isInteger(selectionStart) && Number.isInteger(selectionEnd)) {
+      try { input.setSelectionRange(selectionStart, selectionEnd); } catch {}
+    }
+  });
 }
 function bindSecretToggle(input, button) {
+  button.addEventListener("pointerdown", (event) => event.preventDefault());
   button.addEventListener("click", () => setSecretVisibility(input, button, input.type === "password"));
   setSecretVisibility(input, button, false);
 }
