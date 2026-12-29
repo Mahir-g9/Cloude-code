@@ -817,7 +817,7 @@ function handleProviderAlbumAction(action, sourceId) {
   if (providerAlbumSource === "gemini" && !providerPrefs.geminiModels.length) providerAlbumSource = providerPrefs.profiles.find((item) => item.id !== profile.id)?.id || "";
   saveProviderPrefs(); syncProviderUI(); renderProviderAlbum(); toast(`${profile.name} deleted.`);
 }
-function openCreateAI(profileId = activeOtherProfile()?.id || null) {
+function openCreateAI(profileId = null) {
   let modal = $("create-ai-modal");
   if (!modal) {
     modal = document.createElement("div"); modal.id = "create-ai-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
