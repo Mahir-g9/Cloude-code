@@ -6,6 +6,7 @@
 - `public/index.html` — authentication, chat, model picker, Puter.js and settings
 - `public/style.css` — responsive UI with monochrome Gemini and Custom themes
 - `public/app.js` — Supabase Auth, provider/model selection, streaming chat and saved conversations
+- `public/modules/provider-key-store.js` — browser-local provider API key storage and migration
 
 ## Render environment variables
 Supabase: `SUPABASE_URL`, `SUPABASE_ANON_KEY`
@@ -27,7 +28,7 @@ Gemini and Other (Custom) modes use a black, white, and grayscale theme; Custom 
 
 Type `/` in the chat composer to choose per-message tools such as web search, memory, chat naming, artifacts, virtual cards, and clickable quiz cards; add multiple tool tags to one message. AI-created personal tools are plain-language prompts saved in this browser. The AI can list, create, edit, and delete personal tools, but cannot modify built-in tools or use personal prompts to run code.
 
-Gemini and Other keys are kept in the current browser tab's session storage so they survive page reloads, and sent directly from the browser to the provider; Cloud Code does not store or proxy them. They are cleared on sign-out or when the tab closes. Custom-mode background memory uses an included model from the configured provider accounts rather than starting a Puter sign-in flow. Model catalogs do not report account pricing, so Flash Lite entries are free-tier candidates, not a guarantee of free usage. Custom endpoints must be public HTTPS URLs, allow browser CORS, and support OpenAI-compatible `/models` and `/chat/completions` endpoints and function calling. Streaming is preferred, with a non-streaming fallback when the provider rejects streaming.
+Gemini and Other keys are kept in this browser's local storage and sent directly from the browser to the provider; Cloud Code does not store or proxy them. They remain after sign-out until removed or browser data is cleared, so avoid saving keys on shared devices. Existing tab-session keys are migrated automatically. Custom-mode background memory uses an included model from the configured provider accounts rather than starting a Puter sign-in flow. Model catalogs do not report account pricing, so Flash Lite entries are free-tier candidates, not a guarantee of free usage. Custom endpoints must be public HTTPS URLs, allow browser CORS, and support OpenAI-compatible `/models` and `/chat/completions` endpoints and function calling. Streaming is preferred, with a non-streaming fallback when the provider rejects streaming.
 
 Puter.js supplies browser-side AI and file APIs without an API key. Gemini and Other (Custom) modes can use public GitHub reads/search, web search, skills, memory, chat naming, virtual cards, personal prompt tools, and private Supabase artifact saving; they do not execute arbitrary shell commands or access Termux. Public GitHub files can be read without `git` or `npm`; private repositories require a separate authorization flow, which is not included.
 

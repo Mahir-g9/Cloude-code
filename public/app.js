@@ -1,8 +1,8 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import { loadProviderKeys, saveProviderKeys } from "./modules/provider-key-store.js";
 
 const $ = (id) => document.getElementById(id);
 const PROVIDER_PREF_KEY = "cc_provider_modes_v1";
-const PROVIDER_SESSION_SECRET_KEY = "cc_provider_secrets_session_v1";
 const PERSONAL_TOOLS_KEY = "cc_personal_tools_v1";
 const COMPOSER_TOOLS = [
   { id: "web-search", label: "Web-search", description: "Search the web for current information." },
@@ -54,19 +54,8 @@ const providerPrefs = (() => {
     return { mode: "cloud", geminiModels: [], geminiSelected: "auto", geminiEnabledModels: null, cloudSelected: "auto", customSelected: "auto", customSource: null, profiles: [], selectedProfile: "", cooldowns: {} };
   }
 })();
-function loadProviderSessionSecrets() {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(PROVIDER_SESSION_SECRET_KEY) || "{}");
-    const profiles = saved.profiles && typeof saved.profiles === "object" ? saved.profiles : {};
-    return {
-      gemini: typeof saved.gemini === "string" ? saved.gemini : "",
-      profiles: Object.fromEntries(Object.entries(profiles).filter(([id, key]) => typeof key === "string" && providerPrefs.profiles.some((profile) => profile.id === id)))
-    };
-  } catch {
-    return { gemini: "", profiles: {} };
-  }
-}
-const savedProviderSecrets = loadProviderSessionSecrets();
+const savedProviderSecrets = loadProviderKeys(providerPrefs.profiles.map((profile) => profile.id));
+if (savedProviderSecrets.error) setTimeout(() => toast("Could not load stored API keys from this browser."), 0);
 const state = {
   supabase: null, user: null, mode: "signin", conversations: [], projects: [], currentChat: null, messages: [],
   busy: false, abort: null, memory: [], features: { terminal: false, cloud: false, xshellz: false, retentionDays: 30 }, files: [],
@@ -644,20 +633,25 @@ function currentProviderConfig(source = state.providerModelSource) {
 }
 function persistProviderSecrets() {
   try {
-    sessionStorage.setItem(PROVIDER_SESSION_SECRET_KEY, JSON.stringify({
+    saveProviderKeys({
       gemini: state.providerKeys.gemini,
       profiles: Object.fromEntries(state.providerSecrets)
-    }));
+    });
   } catch {
-    toast("Could not preserve API keys for this tab session; they may be lost if this page reloads.");
+    toast("Could not save API keys in this browser. They may need to be entered again.");
   }
 }
-function clearProviderSecrets() {
+function forgetProviderSecrets() {
   state.providerSecrets.clear();
   state.providerKeys.gemini = "";
-  try { sessionStorage.removeItem(PROVIDER_SESSION_SECRET_KEY); } catch { toast("Could not clear saved provider keys from this tab."); }
   const geminiKey = $("gemini-api-key"); if (geminiKey) geminiKey.value = "";
   const otherKey = document.querySelector("#create-ai-modal [name=key]"); if (otherKey) otherKey.value = "";
+}
+function restoreProviderSecrets() {
+  const saved = loadProviderKeys(providerPrefs.profiles.map((profile) => profile.id));
+  state.providerKeys.gemini = saved.gemini;
+  state.providerSecrets = new Map(Object.entries(saved.profiles));
+  if (saved.error) toast("Could not load stored API keys from this browser.");
 }
 function syncProviderUI() {
   const mode = state.providerMode;
@@ -692,7 +686,7 @@ function syncProviderUI() {
   }
   const profile = activeOtherProfile();
   const summary = $("other-provider-summary");
-  if (summary) summary.textContent = profile ? `${profile.name} · ${profile.models.length} models${state.providerSecrets.has(profile.id) ? "" : " · API key needed this session"}` : "Create an AI profile to load models.";
+  if (summary) summary.textContent = profile ? `${profile.name} · ${profile.models.length} models${state.providerSecrets.has(profile.id) ? "" : " · API key needed"}` : "Create an AI profile to load models.";
 }
 function supportsProviderFileInput(mode, model) {
   if (!model || model === "auto") return false;
@@ -845,7 +839,7 @@ function handleProviderAlbumAction(action, sourceId) {
       $("gemini-api-key").focus();
       return;
     }
-    if (!confirm("Delete the Gemini provider setup? This removes its loaded model list and clears the Gemini API key from this page session. Your other providers will remain unchanged.")) return;
+    if (!confirm("Delete the Gemini provider setup? This removes its loaded model list and clears the Gemini API key stored in this browser. Your other providers will remain unchanged.")) return;
     providerPrefs.geminiModels = [];
     providerPrefs.geminiEnabledModels = [];
     providerPrefs.geminiSelected = "auto";
@@ -883,7 +877,7 @@ function handleProviderAlbumAction(action, sourceId) {
     openCreateAI(profile.id);
     return;
   }
-  if (!confirm(`Delete ${profile.name}? Its profile and this page session's API key will be removed. Other provider profiles and Gemini will remain unchanged.`)) return;
+  if (!confirm(`Delete ${profile.name}? Its profile and stored API key will be removed from this browser. Other provider profiles and Gemini will remain unchanged.`)) return;
   providerPrefs.profiles = providerPrefs.profiles.filter((item) => item.id !== profile.id);
   state.providerSecrets.delete(profile.id);
   persistProviderSecrets();
@@ -904,7 +898,7 @@ function openCreateAI(profileId = null) {
   let modal = $("create-ai-modal");
   if (!modal) {
     modal = document.createElement("div"); modal.id = "create-ai-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Gemini, Groq, Grok, and OpenAI</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Gemini, Groq, Grok, ChatGPT…"></label><label class="field"><span>API key</span><input name="key" type="text" autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is stored in this browser tab's session storage to survive reloads and sent directly to the provider, not stored by Cloud Code. It is cleared when you sign out or close the tab.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
+    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Gemini, Groq, Grok, and OpenAI</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Gemini, Groq, Grok, ChatGPT…"></label><label class="field"><span>API key</span><input name="key" type="text" autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key stays in this browser's local storage and is sent directly to the provider, not to Cloud Code. It remains after sign-out until removed or browser data is cleared; avoid saving it on a shared device.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
     document.body.append(modal);
     modal.addEventListener("click", (e) => {
       if (e.target === modal || e.target.closest("[data-close]")) {
@@ -933,10 +927,10 @@ function openCreateAI(profileId = null) {
   modal.querySelector('[name="url"]').dataset.autoSuggested = "";
   modal.querySelector('[name="key"]').value = "";
   modal.querySelector('[name="key"]').type = "text";
-  const hasSessionKey = profile && state.providerSecrets.has(profile.id);
-  modal.querySelector('[name="key"]').required = !hasSessionKey;
+  const hasStoredKey = profile && state.providerSecrets.has(profile.id);
+  modal.querySelector('[name="key"]').required = !hasStoredKey;
   modal.querySelector("[data-create-status]").textContent = profile
-    ? hasSessionKey ? "Leave the key blank to use the key already held for this page session." : "Enter this profile's key to reconnect it in this page session."
+    ? hasStoredKey ? "Leave the key blank to use the key already stored in this browser." : "Enter this profile's API key."
     : "New models start unchecked; include only the models you want in chat.";
   modal.querySelector('[type="submit"]').textContent = profile ? "Save changes and fetch models" : "Fetch models";
   modal.classList.remove("hidden");
@@ -956,7 +950,7 @@ async function createAIProfile(event) {
   const editingId = editingProviderProfileId;
   const baseUrl = form.elements.url.value.trim();
   const key = form.elements.key.value.trim() || state.providerSecrets.get(editingId) || "";
-  if (!key) { status.textContent = "Enter this provider's API key. Keys are kept only for the current page session."; return; }
+  if (!key) { status.textContent = "Enter this provider's API key."; return; }
   submit.disabled = true; status.textContent = "Fetching models…";
   try {
     const models = await fetchOpenAIModels(baseUrl, key);
@@ -1045,7 +1039,7 @@ function setupSettingsPanel() {
         <label class="field"><span>Choose your AI</span><select id="provider-mode"><option value="cloud">Cloud (current models and UI)</option><option value="gemini">Gemini</option><option value="other">Other (Custom)</option></select></label>
         <div id="gemini-provider-fields" class="provider-controls hidden">
           <label class="field"><span>Gemini API key</span><input id="gemini-api-key" type="text" autocomplete="off" placeholder="Paste your Google AI Studio key"></label>
-          <p class="provider-secret-note">Key is kept in this browser tab's session storage so it survives reloads; it is sent directly to Google, not stored by Cloud Code, and cleared when you sign out or close the tab.</p>
+          <p class="provider-secret-note">The key stays in this browser's local storage and is sent directly to Google, not to Cloud Code. It remains after sign-out until removed or browser data is cleared; avoid saving it on a shared device.</p>
           <div class="provider-actions"><button id="gemini-load-models" class="secondary-btn" type="button">Load free-tier models</button></div>
           <div id="gemini-model-status" class="provider-status"></div>
         </div>
@@ -2488,7 +2482,7 @@ $("confirm-logout").addEventListener("click", async () => {
   const { error } = await state.supabase.auth.signOut();
   if (error) return toast(error.message);
   $("confirm-modal").classList.add("hidden");
-  clearProviderSecrets();
+  forgetProviderSecrets();
   state.user = null; state.currentChat = null; state.messages = []; state.memory = []; state.entered = false; state.dataReady = false;
   showAuth(); setAuthMessage("You have been logged out.");
 });
@@ -2518,9 +2512,9 @@ async function init() {
       try { session = await ensureSmallToken(session); } catch (e) { showAuth(); setAuthMessage(e.message, true); return; }
       state.user = session.user; await enterApp();
     } else showAuth();
-    state.supabase.auth.onAuthStateChange(async (_event, sessionNow) => {
-      if (sessionNow?.user) { state.user = sessionNow.user; if (appScreen.classList.contains("hidden")) await enterApp(); }
-      else { clearProviderSecrets(); state.user = null; state.entered = false; showAuth(); }
+    state.supabase.auth.onAuthStateChange(async (event, sessionNow) => {
+      if (sessionNow?.user) { if (event === "SIGNED_IN") restoreProviderSecrets(); state.user = sessionNow.user; if (appScreen.classList.contains("hidden")) await enterApp(); }
+      else { forgetProviderSecrets(); state.user = null; state.entered = false; showAuth(); }
     });
   } catch (error) { showAuth(); setAuthMessage(error.message, true); }
 }
