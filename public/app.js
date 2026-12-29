@@ -637,8 +637,9 @@ function openProviderAlbum() {
   if (!modal) {
     modal = document.createElement("div");
     modal.id = "provider-album-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `<div class="modal-card provider-modal"><div class="modal-head"><div><h2>Models album</h2><p class="muted">Choose which models appear in the chat picker</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><div class="provider-actions provider-album-tabs"></div><div class="provider-model-list"></div><div class="provider-actions"><button class="secondary-btn" type="button" data-add-model>Add custom model</button><button class="primary-btn" type="button" data-create-ai>Create AI</button></div><div class="provider-status" data-album-status></div></div>`;
+    modal.innerHTML = `<div class="modal-card provider-modal"><div class="modal-head"><div><h2>Models album</h2><p class="muted">Choose which models appear in the chat picker</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><div class="provider-actions provider-album-tabs"></div><label class="model-search provider-model-search"><span>${ico("magnifying-glass")}</span><input type="search" data-provider-model-search placeholder="Search Gemini models…" autocomplete="off"></label><div class="provider-model-list"></div><div class="provider-actions"><button class="secondary-btn" type="button" data-add-model>Add custom model</button><button class="primary-btn" type="button" data-create-ai>Create AI</button></div><div class="provider-status" data-album-status></div></div>`;
     document.body.append(modal);
+    modal.querySelector("[data-provider-model-search]").addEventListener("input", renderProviderAlbum);
     modal.addEventListener("click", (e) => {
       if (e.target === modal || e.target.closest("[data-close]")) modal.classList.add("hidden");
       if (!e.target.closest(".provider-album-tab") && providerAlbumMenuSource) {
@@ -657,6 +658,7 @@ function openProviderAlbum() {
       if (selectSource) {
         providerAlbumSource = selectSource.dataset.albumSource;
         providerAlbumMenuSource = null;
+        modal.querySelector("[data-provider-model-search]").value = "";
         if (providerAlbumSource !== "gemini") providerPrefs.selectedProfile = providerAlbumSource;
         saveProviderPrefs(); renderProviderAlbum();
       }
@@ -715,10 +717,14 @@ function renderProviderAlbum() {
   const mode = providerAlbumSource === "gemini" ? "gemini" : "other";
   const profile = mode === "other" ? providerProfile(providerAlbumSource) : null;
   const models = mode === "gemini" ? providerPrefs.geminiModels : profile?.models || [];
+  const search = modal.querySelector("[data-provider-model-search]");
+  const query = search.value.trim().toLowerCase();
+  search.placeholder = `Search ${mode === "gemini" ? "Gemini" : profile?.name || "provider"} models…`;
   const enabled = new Set(selectedIdsForProvider(mode, profile));
   const status = modal.querySelector("[data-album-status]");
   status.textContent = `${enabled.size} of ${models.length} models included in chat.`;
-  for (const model of models) {
+  const filteredModels = models.filter((model) => !query || `${model.label || ""} ${model.id}`.toLowerCase().includes(query));
+  for (const model of filteredModels) {
     const row = document.createElement("div"); row.className = "provider-model-row";
     const label = document.createElement("span"), strong = document.createElement("strong"), small = document.createElement("small");
     strong.textContent = model.label || model.id; small.textContent = model.id; label.append(strong, small);
@@ -728,9 +734,9 @@ function renderProviderAlbum() {
     toggle.textContent = enabled.has(model.id) ? "Included" : "Add to chat";
     row.append(label, toggle); list.append(row);
   }
-  if (!models.length) {
+  if (!filteredModels.length) {
     const empty = document.createElement("p"); empty.className = "muted";
-    empty.textContent = mode === "gemini" ? "Load Gemini models in Settings first." : "No AI profiles. Use Create AI to add a provider.";
+    empty.textContent = query ? `No models match "${search.value.trim()}".` : mode === "gemini" ? "Load Gemini models in Settings first." : "No models found for this provider.";
     list.append(empty);
   }
 }
