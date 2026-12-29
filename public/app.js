@@ -631,6 +631,7 @@ function selectedModelSupportsFileInput() {
 }
 let providerAlbumSource = "gemini";
 let providerAlbumMenuSource = null;
+let providerAlbumCollapsed = false;
 let editingProviderProfileId = null;
 function openProviderAlbum() {
   let modal = $("provider-album-modal");
@@ -656,9 +657,14 @@ function openProviderAlbum() {
       if (menuAction) { handleProviderAlbumAction(menuAction.dataset.aiAction, menuAction.dataset.aiSource); return; }
       const selectSource = e.target.closest("[data-album-source]");
       if (selectSource) {
-        providerAlbumSource = selectSource.dataset.albumSource;
+        const nextSource = selectSource.dataset.albumSource;
+        if (nextSource === providerAlbumSource) providerAlbumCollapsed = !providerAlbumCollapsed;
+        else {
+          providerAlbumSource = nextSource;
+          providerAlbumCollapsed = false;
+          modal.querySelector("[data-provider-model-search]").value = "";
+        }
         providerAlbumMenuSource = null;
-        modal.querySelector("[data-provider-model-search]").value = "";
         if (providerAlbumSource !== "gemini") providerPrefs.selectedProfile = providerAlbumSource;
         saveProviderPrefs(); renderProviderAlbum();
       }
@@ -683,6 +689,7 @@ function openProviderAlbum() {
     });
   }
   if (providerAlbumSource !== "gemini" && !providerProfile(providerAlbumSource)) providerAlbumSource = providerPrefs.geminiModels.length ? "gemini" : providerPrefs.selectedProfile;
+  providerAlbumCollapsed = false;
   renderProviderAlbum(); modal.classList.remove("hidden");
 }
 function renderProviderAlbum() {
@@ -699,7 +706,9 @@ function renderProviderAlbum() {
     const tab = document.createElement("div"); tab.className = "provider-album-tab";
     const button = document.createElement("button"); button.type = "button";
     button.className = (source.id === providerAlbumSource ? "primary-btn" : "secondary-btn");
-    button.dataset.albumSource = source.id; button.textContent = source.label; tab.append(button);
+    button.dataset.albumSource = source.id; button.textContent = source.label;
+    button.setAttribute("aria-expanded", String(source.id === providerAlbumSource && !providerAlbumCollapsed));
+    tab.append(button);
     const menuButton = document.createElement("button"); menuButton.type = "button"; menuButton.className = "icon-btn provider-ai-menu-toggle";
     menuButton.dataset.aiMenuToggle = source.id; menuButton.setAttribute("aria-label", `${source.label} options`); menuButton.title = `${source.label} options`; menuButton.innerHTML = ico("ellipsis-vertical");
     tab.append(menuButton);
@@ -720,6 +729,9 @@ function renderProviderAlbum() {
   const search = modal.querySelector("[data-provider-model-search]");
   const query = search.value.trim().toLowerCase();
   search.placeholder = `Search ${mode === "gemini" ? "Gemini" : profile?.name || "provider"} models…`;
+  search.classList.toggle("hidden", providerAlbumCollapsed);
+  list.classList.toggle("hidden", providerAlbumCollapsed);
+  modal.querySelector("[data-album-status]").classList.toggle("hidden", providerAlbumCollapsed);
   const enabled = new Set(selectedIdsForProvider(mode, profile));
   const status = modal.querySelector("[data-album-status]");
   status.textContent = `${enabled.size} of ${models.length} models included in chat.`;
@@ -809,7 +821,7 @@ function openCreateAI(profileId = activeOtherProfile()?.id || null) {
   let modal = $("create-ai-modal");
   if (!modal) {
     modal = document.createElement("div"); modal.id = "create-ai-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Gemini, Groq, and OpenAI</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Gemini, Groq, ChatGPT…"></label><label class="field"><span>API key</span><div class="password-wrap"><input name="key" type="password" autocomplete="off"><button class="show-password secret-toggle" type="button" aria-label="Show API key" title="Show API key">${ico("eye")}</button></div></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code. Re-enter it after a page reload.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
+    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Gemini, Groq, Grok, and OpenAI</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Gemini, Groq, Grok, ChatGPT…"></label><label class="field"><span>API key</span><div class="password-wrap"><input name="key" type="password" autocomplete="off"><button class="show-password secret-toggle" type="button" aria-label="Show API key" title="Show API key">${ico("eye")}</button></div></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code. Re-enter it after a page reload.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
     document.body.append(modal);
     bindSecretToggle(modal.querySelector('[name="key"]'), modal.querySelector(".secret-toggle"));
     modal.addEventListener("click", (e) => {
@@ -851,6 +863,7 @@ function providerBaseUrlForName(name) {
   const normalized = name.toLowerCase().replace(/[^a-z0-9]+/g, "");
   if (normalized.includes("gemini")) return "https://generativelanguage.googleapis.com/v1beta/openai";
   if (normalized.includes("groq")) return "https://api.groq.com/openai/v1";
+  if (normalized.includes("grok")) return "https://api.x.ai/v1";
   if (normalized.includes("chatgpt") || normalized.includes("openai")) return "https://api.openai.com/v1";
   if (normalized.includes("pollination")) return "https://gen.pollinations.ai/v1";
   return "";
