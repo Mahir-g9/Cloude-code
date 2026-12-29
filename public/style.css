@@ -287,6 +287,8 @@ a { color: var(--accent); }
 .settings-section { border: 1px solid var(--border); border-radius: var(--r); padding: 14px; margin: 0 0 18px; }
 .provider-controls { display: grid; gap: 10px; }
 .provider-controls select, .provider-controls input, .provider-modal input { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); padding: 10px 12px; }
+.provider-controls .password-wrap input, .provider-modal .password-wrap input { width: 100%; min-width: 0; border: 0; background: transparent; }
+.secret-toggle { flex: 0 0 auto; padding: 9px 12px; }
 .provider-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .provider-actions button { flex: 1; }
 .provider-status { min-height: 1.4em; color: var(--muted); font-size: 12.5px; }

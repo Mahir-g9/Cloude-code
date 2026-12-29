@@ -37,6 +37,17 @@ const state = {
   providerMode: providerPrefs.mode, providerSkills: [], pendingProviderFile: null
 };
 const ico = (name, style = "solid") => `<i class="fa-${style} fa-${name}" aria-hidden="true"></i>`;
+function setSecretVisibility(input, button, visible) {
+  input.type = visible ? "text" : "password";
+  button.innerHTML = ico(visible ? "eye-slash" : "eye");
+  button.setAttribute("aria-label", `${visible ? "Hide" : "Show"} API key`);
+  button.title = `${visible ? "Hide" : "Show"} API key`;
+  button.setAttribute("aria-pressed", String(visible));
+}
+function bindSecretToggle(input, button) {
+  button.addEventListener("click", () => setSecretVisibility(input, button, input.type === "password"));
+  setSecretVisibility(input, button, false);
+}
 /* ---------------------------------------------------------------- diagnostics: every failed request is recorded with what is needed to explain it */
 const errorLog = [];
 const kb = (n) => (n / 1024).toFixed(1) + " KB";
@@ -777,8 +788,9 @@ function openCreateAI(profileId = activeOtherProfile()?.id || null) {
   let modal = $("create-ai-modal");
   if (!modal) {
     modal = document.createElement("div"); modal.id = "create-ai-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Gemini, Groq, and OpenAI</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Gemini, Groq, ChatGPT…"></label><label class="field"><span>API key</span><input name="key" type="password" autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code. Re-enter it after a page reload.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
+    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Gemini, Groq, and OpenAI</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Gemini, Groq, ChatGPT…"></label><label class="field"><span>API key</span><div class="password-wrap"><input name="key" type="password" autocomplete="off"><button class="show-password secret-toggle" type="button" aria-label="Show API key" title="Show API key">${ico("eye")}</button></div></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code. Re-enter it after a page reload.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
     document.body.append(modal);
+    bindSecretToggle(modal.querySelector('[name="key"]'), modal.querySelector(".secret-toggle"));
     modal.addEventListener("click", (e) => {
       if (e.target === modal || e.target.closest("[data-close]")) {
         modal.classList.add("hidden"); editingProviderProfileId = null;
@@ -805,6 +817,7 @@ function openCreateAI(profileId = activeOtherProfile()?.id || null) {
   modal.querySelector('[name="url"]').value = profile?.baseUrl || "";
   modal.querySelector('[name="url"]').dataset.autoSuggested = "";
   modal.querySelector('[name="key"]').value = "";
+  setSecretVisibility(modal.querySelector('[name="key"]'), modal.querySelector(".secret-toggle"), false);
   const hasSessionKey = profile && state.providerSecrets.has(profile.id);
   modal.querySelector('[name="key"]').required = !hasSessionKey;
   modal.querySelector("[data-create-status]").textContent = profile
@@ -915,7 +928,7 @@ function setupSettingsPanel() {
       <div class="provider-controls">
         <label class="field"><span>Choose your AI</span><select id="provider-mode"><option value="cloud">Cloud (current models and UI)</option><option value="gemini">Gemini</option><option value="other">Other (Custom)</option></select></label>
         <div id="gemini-provider-fields" class="provider-controls hidden">
-          <label class="field"><span>Gemini API key</span><input id="gemini-api-key" type="password" autocomplete="off" placeholder="Paste your Google AI Studio key"></label>
+          <label class="field"><span>Gemini API key</span><div class="password-wrap"><input id="gemini-api-key" type="password" autocomplete="off" placeholder="Paste your Google AI Studio key"><button class="show-password secret-toggle" type="button" aria-label="Show API key" title="Show API key">${ico("eye")}</button></div></label>
           <p class="provider-secret-note">Key is kept in memory for this page session; it is sent directly to Google and not saved by Cloud Code.</p>
           <div class="provider-actions"><button id="gemini-load-models" class="secondary-btn" type="button">Load free-tier models</button></div>
           <div id="gemini-model-status" class="provider-status"></div>
@@ -976,6 +989,7 @@ function setupSettingsPanel() {
       syncProviderUI();
     }
   });
+  bindSecretToggle($("gemini-api-key"), wrap.querySelector(".secret-toggle"));
   $("gemini-load-models").addEventListener("click", loadGeminiModels);
   $("open-model-album").addEventListener("click", openProviderAlbum);
   syncProviderUI();
