@@ -4,6 +4,8 @@ import { loadProviderKeys, saveProviderKeys } from "./modules/provider-key-store
 const $ = (id) => document.getElementById(id);
 const PROVIDER_PREF_KEY = "cc_provider_modes_v1";
 const PERSONAL_TOOLS_KEY = "cc_personal_tools_v1";
+const IMAGE_ALBUM_SOURCE = "image-generators";
+const POLLINATIONS_IMAGE_ENDPOINT = "https://gen.pollinations.ai/v1/images/generations";
 const COMPOSER_TOOLS = [
   { id: "web-search", label: "Web-search", description: "Search the web for current information." },
   { id: "memory", label: "Memory", description: "Read, remember, or remove personal and chat memories." },
@@ -11,6 +13,7 @@ const COMPOSER_TOOLS = [
   { id: "artifact", label: "Artifact", description: "Create a downloadable file in private cloud storage." },
   { id: "virtual-card", label: "Virtual-card", description: "Create an interactive visual card in the chat." },
   { id: "clickable-quiz-by-virtual-card", label: "Clickable-quiz-by-virtual-card", description: "Build a playable quiz card with questions, scoring, review, and replay." },
+  { id: "image", label: "Image", description: "Generate an image using configured image generators." },
   { id: "manage-tools", label: "Manage personal tools", description: "Create, edit, list, or delete your own prompt-based tools." }
 ];
 const RESERVED_PERSONAL_TOOL_SLUGS = new Set(COMPOSER_TOOLS.map((tool) => tool.id));
@@ -40,6 +43,10 @@ const providerPrefs = (() => {
       cloudSelected: typeof saved.cloudSelected === "string" ? saved.cloudSelected : "auto",
       customSelected: typeof saved.customSelected === "string" ? saved.customSelected : saved.profiles?.find((profile) => profile?.id === saved.selectedProfile)?.selectedModel || "auto",
       customSource: saved.customSource && ["gemini", "other"].includes(saved.customSource.mode) ? saved.customSource : null,
+      imageGenerators: Array.isArray(saved.imageGenerators) ? saved.imageGenerators.filter((generator) => generator && typeof generator.id === "string" && typeof generator.endpoint === "string").map((generator) => ({
+        id: generator.id, name: String(generator.name || "Image generator").slice(0, 50), endpoint: generator.endpoint,
+        model: String(generator.model || "klein").slice(0, 80), createdAt: Number(generator.createdAt) || 0
+      })) : [],
       profiles: Array.isArray(saved.profiles) ? saved.profiles.filter((p) => p && typeof p.id === "string" && typeof p.baseUrl === "string" && Array.isArray(p.models)).map((p) => ({
         id: p.id, name: String(p.name || "Other AI").slice(0, 50), baseUrl: p.baseUrl,
         models: p.models.filter((m) => m && typeof m.id === "string").map((m) => ({ id: m.id, label: String(m.label || m.id), created: Number(m.created) || 0 })),
@@ -51,10 +58,10 @@ const providerPrefs = (() => {
       cooldowns: saved.cooldowns && typeof saved.cooldowns === "object" ? saved.cooldowns : {}
     };
   } catch {
-    return { mode: "cloud", geminiModels: [], geminiSelected: "auto", geminiEnabledModels: null, cloudSelected: "auto", customSelected: "auto", customSource: null, profiles: [], selectedProfile: "", cooldowns: {} };
+    return { mode: "cloud", geminiModels: [], geminiSelected: "auto", geminiEnabledModels: null, cloudSelected: "auto", customSelected: "auto", customSource: null, imageGenerators: [], profiles: [], selectedProfile: "", cooldowns: {} };
   }
 })();
-const savedProviderSecrets = loadProviderKeys(providerPrefs.profiles.map((profile) => profile.id));
+const savedProviderSecrets = loadProviderKeys([...providerPrefs.profiles, ...providerPrefs.imageGenerators].map((profile) => profile.id));
 if (savedProviderSecrets.error) setTimeout(() => toast("Could not load stored API keys from this browser."), 0);
 const state = {
   supabase: null, user: null, mode: "signin", conversations: [], projects: [], currentChat: null, messages: [],
@@ -589,6 +596,7 @@ const saveProviderPrefs = () => {
       geminiModels: providerPrefs.geminiModels,
       geminiSelected: providerPrefs.geminiSelected,
       geminiEnabledModels: providerPrefs.geminiEnabledModels,
+      imageGenerators: providerPrefs.imageGenerators,
       cloudSelected: providerPrefs.cloudSelected,
       customSelected: providerPrefs.customSelected,
       customSource: providerPrefs.customSource,
@@ -652,7 +660,7 @@ function forgetProviderSecrets() {
   const otherKey = document.querySelector("#create-ai-modal [name=key]"); if (otherKey) otherKey.value = "";
 }
 function restoreProviderSecrets() {
-  const saved = loadProviderKeys(providerPrefs.profiles.map((profile) => profile.id));
+  const saved = loadProviderKeys([...providerPrefs.profiles, ...providerPrefs.imageGenerators].map((profile) => profile.id));
   state.providerKeys.gemini = saved.gemini;
   state.providerSecrets = new Map(Object.entries(saved.profiles));
   if (saved.error) toast("Could not load stored API keys from this browser.");
@@ -717,7 +725,7 @@ function openProviderAlbum() {
   if (!modal) {
     modal = document.createElement("div");
     modal.id = "provider-album-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `<div class="modal-card provider-modal"><div class="modal-head"><div><h2>Models album</h2><p class="muted">Choose which models appear in the chat picker</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><div class="provider-actions provider-album-tabs"></div><label class="model-search provider-model-search"><span>${ico("magnifying-glass")}</span><input type="search" data-provider-model-search placeholder="Search Gemini models…" autocomplete="off"></label><div class="provider-model-list"></div><div class="provider-actions"><button class="secondary-btn" type="button" data-add-model>Add custom model</button><button class="primary-btn" type="button" data-create-ai>Create AI</button></div><div class="provider-status" data-album-status></div></div>`;
+    modal.innerHTML = `<div class="modal-card provider-modal"><div class="modal-head"><div><h2>Models album</h2><p class="muted">Choose chat models or image generators</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><div class="provider-actions provider-album-tabs"></div><label class="model-search provider-model-search"><span>${ico("magnifying-glass")}</span><input type="search" data-provider-model-search placeholder="Search Gemini models…" autocomplete="off"></label><div class="provider-model-list"></div><div class="provider-actions"><button class="secondary-btn" type="button" data-add-model>Add custom model</button><button class="secondary-btn" type="button" data-add-image-generator>Add image generator</button><button class="primary-btn" type="button" data-create-ai>Create AI</button></div><div class="provider-status" data-album-status></div></div>`;
     document.body.append(modal);
     modal.querySelector("[data-provider-model-search]").addEventListener("input", renderProviderAlbum);
     modal.addEventListener("click", (e) => {
@@ -727,6 +735,7 @@ function openProviderAlbum() {
       }
       if (e.target.closest("[data-create-ai]")) openCreateAI();
       if (e.target.closest("[data-add-model]")) addCustomProviderModel();
+      if (e.target.closest("[data-add-image-generator]")) openImageGeneratorForm();
       const menuToggle = e.target.closest("[data-ai-menu-toggle]");
       if (menuToggle) {
         providerAlbumMenuSource = providerAlbumMenuSource === menuToggle.dataset.aiMenuToggle ? null : menuToggle.dataset.aiMenuToggle;
@@ -744,7 +753,7 @@ function openProviderAlbum() {
           modal.querySelector("[data-provider-model-search]").value = "";
         }
         providerAlbumMenuSource = null;
-        if (providerAlbumSource !== "gemini") providerPrefs.selectedProfile = providerAlbumSource;
+        if (providerAlbumSource !== "gemini" && providerAlbumSource !== IMAGE_ALBUM_SOURCE) providerPrefs.selectedProfile = providerAlbumSource;
         saveProviderPrefs(); renderProviderAlbum();
       }
       const toggleModel = e.target.closest("[data-toggle-model]");
@@ -767,7 +776,7 @@ function openProviderAlbum() {
       }
     });
   }
-  if (providerAlbumSource !== "gemini" && !providerProfile(providerAlbumSource)) providerAlbumSource = providerPrefs.geminiModels.length ? "gemini" : providerPrefs.selectedProfile;
+  if (providerAlbumSource !== "gemini" && providerAlbumSource !== IMAGE_ALBUM_SOURCE && !providerProfile(providerAlbumSource)) providerAlbumSource = providerPrefs.geminiModels.length ? "gemini" : providerPrefs.selectedProfile;
   providerAlbumCollapsed = false;
   renderProviderAlbum(); modal.classList.remove("hidden");
 }
@@ -778,7 +787,8 @@ function renderProviderAlbum() {
   list.replaceChildren();
   const sources = [
     ...(providerPrefs.geminiModels.length ? [{ id: "gemini", label: "Gemini" }] : []),
-    ...[...providerPrefs.profiles].sort((a, b) => b.createdAt - a.createdAt).map((profile) => ({ id: profile.id, label: profile.name }))
+    ...[...providerPrefs.profiles].sort((a, b) => b.createdAt - a.createdAt).map((profile) => ({ id: profile.id, label: profile.name })),
+    { id: IMAGE_ALBUM_SOURCE, label: "Image generators" }
   ];
   if (!sources.some((source) => source.id === providerAlbumSource)) providerAlbumSource = sources[0]?.id || "";
   for (const source of sources) {
@@ -788,6 +798,7 @@ function renderProviderAlbum() {
     button.dataset.albumSource = source.id; button.textContent = source.label;
     button.setAttribute("aria-expanded", String(source.id === providerAlbumSource && !providerAlbumCollapsed));
     tab.append(button);
+    if (source.id === IMAGE_ALBUM_SOURCE) { tabs.append(tab); continue; }
     const menuButton = document.createElement("button"); menuButton.type = "button"; menuButton.className = "icon-btn provider-ai-menu-toggle";
     menuButton.dataset.aiMenuToggle = source.id; menuButton.setAttribute("aria-label", `${source.label} options`); menuButton.title = `${source.label} options`; menuButton.innerHTML = ico("ellipsis-vertical");
     tab.append(menuButton);
@@ -802,17 +813,49 @@ function renderProviderAlbum() {
     }
     tabs.append(tab);
   }
+  const search = modal.querySelector("[data-provider-model-search]");
+  const status = modal.querySelector("[data-album-status]");
+  if (providerAlbumSource === IMAGE_ALBUM_SOURCE) {
+    search.classList.add("hidden");
+    list.classList.toggle("hidden", providerAlbumCollapsed);
+    status.classList.toggle("hidden", providerAlbumCollapsed);
+    modal.querySelector("[data-add-model]").classList.add("hidden");
+    const generators = [...providerPrefs.imageGenerators].sort((a, b) => {
+      const aPollinations = /pollinations\.ai/i.test(a.endpoint) ? 1 : 0;
+      const bPollinations = /pollinations\.ai/i.test(b.endpoint) ? 1 : 0;
+      return bPollinations - aPollinations || a.createdAt - b.createdAt;
+    });
+    status.textContent = `${generators.length} image generator(s). Auto tries Pollinations first, then the rest.`;
+    for (const generator of generators) {
+      const row = document.createElement("div"); row.className = "provider-model-row";
+      const label = document.createElement("span"), strong = document.createElement("strong"), small = document.createElement("small");
+      strong.textContent = `${generator.name} · ${generator.model}`;
+      small.textContent = generator.endpoint;
+      label.append(strong, small);
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "secondary-btn";
+      remove.dataset.removeImageGenerator = generator.id; remove.textContent = "Remove";
+      row.append(label, remove); list.append(row);
+    }
+    if (!generators.length) {
+      const empty = document.createElement("p"); empty.className = "muted";
+      empty.textContent = "No image generators yet. Add Pollinations (Klein) or another OpenAI-compatible image endpoint.";
+      list.append(empty);
+    }
+    list.querySelectorAll("[data-remove-image-generator]").forEach((button) => {
+      button.addEventListener("click", () => removeImageGenerator(button.dataset.removeImageGenerator));
+    });
+    return;
+  }
+  modal.querySelector("[data-add-model]").classList.remove("hidden");
+  search.classList.toggle("hidden", providerAlbumCollapsed);
+  list.classList.toggle("hidden", providerAlbumCollapsed);
+  status.classList.toggle("hidden", providerAlbumCollapsed);
   const mode = providerAlbumSource === "gemini" ? "gemini" : "other";
   const profile = mode === "other" ? providerProfile(providerAlbumSource) : null;
   const models = mode === "gemini" ? providerPrefs.geminiModels : profile?.models || [];
-  const search = modal.querySelector("[data-provider-model-search]");
   const query = search.value.trim().toLowerCase();
   search.placeholder = `Search ${mode === "gemini" ? "Gemini" : profile?.name || "provider"} models…`;
-  search.classList.toggle("hidden", providerAlbumCollapsed);
-  list.classList.toggle("hidden", providerAlbumCollapsed);
-  modal.querySelector("[data-album-status]").classList.toggle("hidden", providerAlbumCollapsed);
   const enabled = new Set(selectedIdsForProvider(mode, profile));
-  const status = modal.querySelector("[data-album-status]");
   status.textContent = `${enabled.size} of ${models.length} models included in chat.`;
   const filteredModels = models.filter((model) => !query || `${model.label || ""} ${model.id}`.toLowerCase().includes(query));
   for (const model of filteredModels) {
@@ -830,6 +873,86 @@ function renderProviderAlbum() {
     empty.textContent = query ? `No models match "${search.value.trim()}".` : mode === "gemini" ? "Load Gemini models in Settings first." : "No models found for this provider.";
     list.append(empty);
   }
+}
+function normalizeImageGeneratorEndpoint(raw) {
+  const url = new URL(raw);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash
+    || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    || !url.pathname.replace(/\/+$/, "").endsWith("/images/generations")) {
+    throw new Error("Enter a public HTTPS OpenAI-compatible /images/generations endpoint.");
+  }
+  return url.href.replace(/\/+$/, "");
+}
+function openImageGeneratorForm() {
+  let modal = $("image-generator-modal");
+  if (!modal) {
+    modal = document.createElement("div"); modal.id = "image-generator-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
+    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Add image generator</h2><p class="muted">Auto-detects Pollinations and defaults to Klein.</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Provider name</span><input name="name" maxlength="50" required value="Pollinations"></label><label class="field"><span>Images API endpoint</span><input name="endpoint" type="url" required value="${POLLINATIONS_IMAGE_ENDPOINT}"></label><label class="field"><span>Model</span><input name="model" maxlength="80" required value="klein"></label><label class="field"><span>API key</span><input name="key" type="text" autocomplete="off" placeholder="Pollinations API key"></label><p class="provider-secret-note">Keys stay in this browser. Pollinations generation uses your pollen balance; check its pricing before generating.</p><div class="provider-status" data-image-generator-status></div><div class="provider-actions"><button class="secondary-btn" type="button" data-close>Cancel</button><button class="primary-btn" type="submit">Add generator</button></div></form>`;
+    document.body.append(modal);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal || event.target.closest("[data-close]")) modal.classList.add("hidden");
+    });
+    const form = modal.querySelector("form");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = form.elements.name.value.trim().slice(0, 50);
+      const endpointInput = form.elements.endpoint.value.trim();
+      const model = form.elements.model.value.trim().slice(0, 80);
+      const key = form.elements.key.value.trim();
+      const status = form.querySelector("[data-image-generator-status]");
+      try {
+        const endpoint = normalizeImageGeneratorEndpoint(endpointInput);
+        if (!name || !model) throw new Error("Enter a provider name and model.");
+        if (/pollinations\.ai/i.test(endpoint) && !key) throw new Error("Enter a Pollinations client API key.");
+        if (providerPrefs.imageGenerators.some((generator) => generator.endpoint === endpoint && generator.model.toLowerCase() === model.toLowerCase())) {
+          throw new Error("That endpoint and model are already added.");
+        }
+        const generator = { id: uuid(), name, endpoint, model, createdAt: Date.now() };
+        providerPrefs.imageGenerators.push(generator);
+        if (key) state.providerSecrets.set(generator.id, key);
+        persistProviderSecrets(); saveProviderPrefs();
+        providerAlbumSource = IMAGE_ALBUM_SOURCE;
+        form.elements.key.value = "";
+        modal.classList.add("hidden");
+        renderProviderAlbum();
+      } catch (error) { status.textContent = error.message; }
+    });
+    modal.querySelector('[name="name"]').addEventListener("input", (event) => {
+      if (/pollination/i.test(event.target.value)) {
+        modal.querySelector('[name="endpoint"]').value = POLLINATIONS_IMAGE_ENDPOINT;
+        modal.querySelector('[name="model"]').value = "klein";
+        modal.querySelector('[name="key"]').required = !modal.querySelector('[name="key"]').value.trim();
+      }
+    });
+    modal.querySelector('[name="endpoint"]').addEventListener("input", (event) => {
+      if (/pollinations\.ai/i.test(event.target.value)) {
+        modal.querySelector('[name="name"]').value = "Pollinations";
+        modal.querySelector('[name="model"]').value = "klein";
+      }
+      modal.querySelector('[name="key"]').required = /pollinations\.ai/i.test(event.target.value) && !modal.querySelector('[name="key"]').value.trim();
+    });
+  }
+  const pollinationsProfile = providerPrefs.profiles.find((profile) => /pollinations\.ai/i.test(profile.baseUrl) || /pollination/i.test(profile.name));
+  modal.querySelector('[name="name"]').value = "Pollinations";
+  modal.querySelector('[name="endpoint"]').value = POLLINATIONS_IMAGE_ENDPOINT;
+  modal.querySelector('[name="model"]').value = "klein";
+  const keyInput = modal.querySelector('[name="key"]');
+  keyInput.value = pollinationsProfile ? state.providerSecrets.get(pollinationsProfile.id) || "" : "";
+  keyInput.placeholder = pollinationsProfile && state.providerSecrets.has(pollinationsProfile.id)
+    ? "Using the saved Pollinations key"
+    : "Pollinations client API key (pk_...)";
+  keyInput.required = /pollinations\.ai/i.test(modal.querySelector('[name="endpoint"]').value) && !keyInput.value.trim();
+  modal.querySelector("[data-image-generator-status]").textContent = pollinationsProfile && state.providerSecrets.has(pollinationsProfile.id)
+    ? "Detected your saved Pollinations provider and prefilled its key."
+    : "";
+  modal.classList.remove("hidden");
+}
+function removeImageGenerator(id) {
+  const generator = providerPrefs.imageGenerators.find((item) => item.id === id);
+  if (!generator || !confirm(`Remove ${generator.name} from the image fallback list?`)) return;
+  providerPrefs.imageGenerators = providerPrefs.imageGenerators.filter((item) => item.id !== id);
+  state.providerSecrets.delete(id);
+  persistProviderSecrets(); saveProviderPrefs(); renderProviderAlbum();
 }
 function handleProviderAlbumAction(action, sourceId) {
   providerAlbumMenuSource = null;
@@ -2112,6 +2235,57 @@ async function runProviderTool(call, context) {
   }
   throw new Error(`Unsupported tool: ${name}`);
 }
+async function generateImageFromPrompt(prompt, onEvent) {
+  const cleanPrompt = String(prompt || "").trim();
+  if (!cleanPrompt) throw new Error("Add an image prompt after /image.");
+  const generators = [...providerPrefs.imageGenerators].sort((a, b) => {
+    const aPollinations = /pollinations\.ai/i.test(a.endpoint) ? 1 : 0;
+    const bPollinations = /pollinations\.ai/i.test(b.endpoint) ? 1 : 0;
+    return bPollinations - aPollinations || a.createdAt - b.createdAt;
+  });
+  if (!generators.length) throw new Error("Add an image generator in the Models album first.");
+  const failures = [];
+  for (const [index, generator] of generators.entries()) {
+    const toolId = uuid();
+    onEvent("tool", { id: toolId, name: "image", label: `Generating with ${generator.name}`, status: "running", backend: "image" });
+    try {
+      const endpoint = normalizeImageGeneratorEndpoint(generator.endpoint);
+      const key = state.providerSecrets.get(generator.id);
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+        body: JSON.stringify({ model: generator.model || "klein", prompt: cleanPrompt, n: 1, size: "1024x1024" }),
+        signal: AbortSignal.timeout(180000)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error?.message || result.error || `Request failed (${response.status}).`);
+      const image = result.data?.[0];
+      let src = "";
+      if (typeof image?.url === "string") {
+        const imageUrl = new URL(image.url, endpoint);
+        if (imageUrl.protocol !== "https:") throw new Error("The provider returned a non-HTTPS image URL.");
+        src = imageUrl.href;
+      } else if (typeof image?.b64_json === "string") {
+        const mime = /^image\/[a-z0-9.+-]+$/i.test(image.mime_type || "") ? image.mime_type : "image/png";
+        src = `data:${mime};base64,${image.b64_json}`;
+      } else throw new Error("The provider returned no image URL or image data.");
+      const escapedSrc = src.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      const escapedAlt = cleanPrompt.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").slice(0, 500);
+      onEvent("card", {
+        id: uuid(), title: `Image · ${generator.name}`,
+        html: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#0b0b0b"><img src="${escapedSrc}" alt="${escapedAlt}" style="display:block;width:100%;height:auto;object-fit:contain"></body></html>`,
+        width: 420, height: 420, background: "#0b0b0b", interactive: false, live: false
+      });
+      onEvent("tool", { id: toolId, status: "done", output: `Generated with ${generator.name} (${generator.model}).` });
+      return generator;
+    } catch (error) {
+      failures.push(`${generator.name}: ${error.message}`);
+      onEvent("tool", { id: toolId, status: "error", output: error.message });
+      if (index + 1 < generators.length) onEvent("notice", { text: `${generator.name} failed; trying the next image generator…` });
+    }
+  }
+  throw new Error(`All image generators failed. ${failures.join(" · ")}`);
+}
 function providerSystemMessage(payload) {
   const skills = state.providerSkills.length ? `\nUser skills:\n${state.providerSkills.map((s) => `## ${s.name}\n${s.content}`).join("\n\n")}` : "";
   const selection = payload.toolSelection || [];
@@ -2247,6 +2421,18 @@ $("composer").addEventListener("submit", async (event) => {
       else if (ev === "title") { if (!chat.userTitle) { chat.title = d.title; chat.autoTitle = false; chat.dirty = true; $("top-title").textContent = d.title; renderChatList(); const text = "Renamed chat: " + d.title; asst.extra.notes.push(text); addMemNote(p, text, "pen"); } }
       else if (ev === "done") { asst.model = d.model || asst.model; asst.modelSource = d.source || asst.modelSource; }
     };
+    if (toolSelection.includes("image")) {
+      const imagePrompt = content.replace(/(?:^|\s)\/[a-z0-9]+(?:-[a-z0-9]+)*(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+      await generateImageFromPrompt(imagePrompt, onChatEvent);
+      const otherTools = toolSelection.filter((id) => id !== "image");
+      if (!otherTools.length) {
+        onChatEvent("text", { t: "Generated the requested image." });
+        onChatEvent("done", { model: state.selectedModel, source: state.providerModelSource });
+        return;
+      }
+      payload.toolSelection = otherTools;
+      history[history.length - 1].content = `${imagePrompt}\n\n[Image generated and shown above.]`;
+    }
     if (state.providerMode === "cloud") await streamChat(payload, token, ac.signal, onChatEvent);
     else await streamProviderChat(payload, ac.signal, onChatEvent);
   } catch (error) {
