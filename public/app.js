@@ -554,6 +554,7 @@ function clearProviderSecrets() {
 function syncProviderUI() {
   const mode = state.providerMode;
   document.body.classList.toggle("gemini-theme", mode === "gemini");
+  document.body.classList.toggle("custom-theme", mode === "other");
   const select = $("provider-mode"); if (select) select.value = mode;
   $("gemini-provider-fields")?.classList.toggle("hidden", mode !== "gemini");
   $("other-provider-fields")?.classList.toggle("hidden", mode !== "other");

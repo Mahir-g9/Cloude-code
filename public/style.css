@@ -15,7 +15,7 @@
   --h2: #8A6F4E; --h3: #5F8F62;
   --tk-c: #8B877B; --tk-s: #5F8F62; --tk-k: #C15F3C; --tk-n: #8A6F4E; --tk-t: #A33B2E;
 }
-body.gemini-theme {
+body.gemini-theme, body.custom-theme {
   --bg: #000000; --surface: #111111; --sidebar: #080808; --chip: #202020; --code-bg: #090909;
   --border: #353535; --sel: #292929;
   --text: #FFFFFF; --text2: #D0D0D0; --muted: #A0A0A0; --placeholder: #737373;
@@ -24,6 +24,13 @@ body.gemini-theme {
   --h2: #E0E0E0; --h3: #BDBDBD;
   --tk-c: #888888; --tk-s: #BDBDBD; --tk-k: #FFFFFF; --tk-n: #D0D0D0; --tk-t: #E0E0E0;
   color-scheme: dark;
+}
+body.custom-theme .brand-mark, body.custom-theme .welcome-logo {
+  position: relative; isolation: isolate; background: transparent;
+}
+body.custom-theme .brand-mark::before, body.custom-theme .welcome-logo::before {
+  content: ""; position: absolute; z-index: -1; top: 50%; left: 50%; width: 62%; aspect-ratio: 1;
+  border-radius: 2px; background: var(--accent); transform: translate(-50%, -50%) rotate(45deg);
 }
 @media (prefers-color-scheme: dark) {
   :root {

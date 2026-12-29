@@ -4,7 +4,7 @@
 - `server.js` — Express server, Supabase session verification, Cloud-mode Anthropic proxy and private file storage
 - `package.json` — Node dependencies
 - `public/index.html` — authentication, chat, model picker, Puter.js and settings
-- `public/style.css` — responsive UI and Gemini monochrome theme
+- `public/style.css` — responsive UI with monochrome Gemini and Custom themes
 - `public/app.js` — Supabase Auth, provider/model selection, streaming chat and saved conversations
 
 ## Render environment variables
@@ -22,6 +22,8 @@ Settings offers three modes:
 - **Cloud** keeps the existing server-side Anthropic-compatible provider and model list.
 - **Gemini** fetches `flash-lite` models from Google's OpenAI-compatible API and streams chat directly from the browser. The default Auto order prefers `gemini-3.5-flash-lite`; retries busy/rate-limited models four times before cooling them down and trying the next candidate.
 - **Other** creates OpenAI-compatible profiles (including Groq) using a base URL and API key. Its Models album has Gemini and provider tabs where models can be included/excluded from chat; each tab has an actions menu to edit or delete that provider (with confirmation). In Other mode, the chat model picker shows Auto followed by only included Gemini and custom-provider models; Auto tries those models across their configured providers.
+
+Gemini and Other (Custom) modes use a black, white, and grayscale theme; Custom also shows the Cloud Code mark as a rotated square.
 
 Gemini and Other keys are held in page memory only and sent directly from the browser to the provider; Cloud Code does not store or proxy them. Re-enter keys after reloading. Model catalogs do not report account pricing, so Flash Lite entries are free-tier candidates, not a guarantee of free usage. Custom endpoints must be public HTTPS URLs, allow browser CORS, and support OpenAI-compatible `/models` and `/chat/completions` endpoints and function calling. Streaming is preferred, with a non-streaming fallback when the provider rejects streaming.
 
