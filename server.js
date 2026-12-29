@@ -1337,18 +1337,19 @@ async function startWeb() {
     const { error } = await getAdmin().storage.from(BUCKET).upload(p, buf, { contentType: 'application/json', upsert: true });
     if (error) throw new Error(error.message);
   }
-  const entryOf = (c) => ({ id: c.id, title: String(c.title).slice(0, 200), created_at: c.created_at || 0, updated_at: c.updated_at || 0, model: c.model || '', pinned: !!c.pinned, count: c.messages.length, ut: c.messages.filter((m) => m.role === 'user' && m.created_at).map((m) => m.created_at).slice(-120) });
-  const cleanChat = (c) => ({ ...c, pinned: !!c.pinned, messages: c.messages.filter((m) => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-3000), memory: cleanList(c.memory, 12, 160) });
+  const entryOf = (c) => ({ id: c.id, title: String(c.title).slice(0, 200), created_at: c.created_at || 0, updated_at: c.updated_at || 0, model: c.model || '', provider: ['cloud', 'gemini', 'other'].includes(c.provider) ? c.provider : 'cloud', modelSource: c.modelSource && typeof c.modelSource === 'object' ? c.modelSource : null, pinned: !!c.pinned, projectId: chatIdOk(c.projectId) ? c.projectId : null, count: c.messages.length, ut: c.messages.filter((m) => m.role === 'user' && m.created_at).map((m) => m.created_at).slice(-120) });
+  const cleanChat = (c) => ({ ...c, pinned: !!c.pinned, projectId: chatIdOk(c.projectId) ? c.projectId : null, messages: c.messages.filter((m) => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').slice(-3000), memory: cleanList(c.memory, 12, 160) });
+  const cleanProjects = (projects) => (Array.isArray(projects) ? projects : []).filter((p) => p && chatIdOk(p.id) && typeof p.name === 'string').slice(0, 100).map((p) => ({ id: p.id, name: p.name.replace(/\s+/g, ' ').trim().slice(0, 60), created_at: Number(p.created_at) || 0 })).filter((p) => p.name);
   async function importState(uid, st) {
     const chats = (st.conversations || []).filter((c) => c && chatIdOk(c.id) && typeof c.title === 'string' && Array.isArray(c.messages)).slice(0, 400).map(cleanChat);
     for (let i = 0; i < chats.length; i += 4) await Promise.all(chats.slice(i, i + 4).map((c) => writeJson(dataPath(uid, `chats/${c.id}.json`), c).catch(() => {})));
-    const idx = { chats: chats.map(entryOf), memory: cleanList(st.memory, 25, 160) };
+    const idx = { chats: chats.map(entryOf), projects: cleanProjects(st.projects), memory: cleanList(st.memory, 25, 160) };
     await writeJson(dataPath(uid, 'index.json'), idx, 4 * 1024 * 1024);
     return idx;
   }
   async function loadIndex(uid) {
     const idx = await readJson(dataPath(uid, 'index.json'));
-    if (idx) return { chats: Array.isArray(idx.chats) ? idx.chats : [], memory: cleanList(idx.memory, 25, 160) };
+    if (idx) return { chats: Array.isArray(idx.chats) ? idx.chats : [], projects: cleanProjects(idx.projects), memory: cleanList(idx.memory, 25, 160) };
     const legacy = await readJson(dataPath(uid, 'state.json'));
     if (legacy) { const made = await importState(uid, legacy); await getAdmin().storage.from(BUCKET).remove([dataPath(uid, 'state.json')]).catch(() => {}); return made; }
     return { chats: [], memory: [] };
@@ -1357,6 +1358,63 @@ async function startWeb() {
   app.get('/api/data', async (req, res) => {
     const user = await fileGuard(req, res); if (!user) return;
     try { res.json(await withLock(user.id, () => loadIndex(user.id))); } catch (e) { fail(res, e); }
+  });
+  app.post('/api/projects', async (req, res) => {
+    const user = await fileGuard(req, res); if (!user) return;
+    const { id, name } = req.body || {};
+    const cleanName = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (!chatIdOk(id) || !cleanName) return res.status(400).json({ error: 'A valid project id and name are required.' });
+    try {
+      const result = await withLock(user.id, async () => {
+        const idx = await loadIndex(user.id); idx.projects ||= [];
+        if (idx.projects.length >= 100 || idx.projects.some((p) => p.id === id || p.name.toLowerCase() === cleanName.toLowerCase())) return false;
+        const project = { id, name: cleanName, created_at: Number(req.body.created_at) || Date.now() };
+        idx.projects = cleanProjects([...idx.projects, project]);
+        await writeJson(dataPath(user.id, 'index.json'), idx, 4 * 1024 * 1024);
+        return project;
+      });
+      if (!result) return res.status(409).json({ error: 'A project with that id or name already exists, or the 100-project limit was reached.' });
+      res.status(201).json(result);
+    } catch (e) { fail(res, e); }
+  });
+  app.put('/api/projects/:id', async (req, res) => {
+    const user = await fileGuard(req, res); if (!user) return;
+    const cleanName = typeof req.body?.name === 'string' ? req.body.name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (!chatIdOk(req.params.id) || !cleanName) return res.status(400).json({ error: 'A valid project name is required.' });
+    try {
+      const result = await withLock(user.id, async () => {
+        const idx = await loadIndex(user.id), project = (idx.projects || []).find((p) => p.id === req.params.id);
+        if (!project) return 'missing';
+        if ((idx.projects || []).some((p) => p.id !== project.id && p.name.toLowerCase() === cleanName.toLowerCase())) return 'duplicate';
+        project.name = cleanName;
+        await writeJson(dataPath(user.id, 'index.json'), idx, 4 * 1024 * 1024);
+        return 'ok';
+      });
+      if (result === 'missing') return res.status(404).json({ error: 'Project not found.' });
+      if (result === 'duplicate') return res.status(409).json({ error: 'A project with that name already exists.' });
+      res.json({ ok: true });
+    } catch (e) { fail(res, e); }
+  });
+  app.delete('/api/projects/:id', async (req, res) => {
+    const user = await fileGuard(req, res); if (!user) return;
+    if (!chatIdOk(req.params.id)) return res.status(400).json({ error: 'Bad project id.' });
+    try {
+      const result = await withLock(user.id, async () => {
+        const idx = await loadIndex(user.id);
+        if (!(idx.projects || []).some((p) => p.id === req.params.id)) return false;
+        idx.projects = idx.projects.filter((p) => p.id !== req.params.id);
+        for (const chat of idx.chats) {
+          if (chat.projectId !== req.params.id) continue;
+          const full = await readJson(dataPath(user.id, `chats/${chat.id}.json`));
+          if (full) { full.projectId = null; await writeJson(dataPath(user.id, `chats/${chat.id}.json`), full); }
+          chat.projectId = null;
+        }
+        await writeJson(dataPath(user.id, 'index.json'), idx, 4 * 1024 * 1024);
+        return true;
+      });
+      if (!result) return res.status(404).json({ error: 'Project not found.' });
+      res.json({ ok: true });
+    } catch (e) { fail(res, e); }
   });
   app.get('/api/chats/:id', async (req, res) => {
     const user = await fileGuard(req, res); if (!user) return;
@@ -1387,10 +1445,33 @@ async function startWeb() {
         const idx = await loadIndex(user.id);
         const chat = idx.chats.find(c => c.id === req.params.id);
         if (chat) {
-          chat.pinned = !!req.body.pinned;
+          chat.pinned = !!req.body?.pinned;
+          const full = await readJson(dataPath(user.id, `chats/${chat.id}.json`));
+          if (full) { full.pinned = chat.pinned; await writeJson(dataPath(user.id, `chats/${chat.id}.json`), full); }
           await writeJson(dataPath(user.id, 'index.json'), idx, 4 * 1024 * 1024);
         }
       });
+      res.json({ ok: true });
+    } catch (e) { fail(res, e); }
+  });
+  app.patch('/api/chats/:id/project', async (req, res) => {
+    const user = await fileGuard(req, res); if (!user) return;
+    const projectId = req.body?.projectId === null ? null : String(req.body?.projectId || '');
+    if (!chatIdOk(req.params.id) || (projectId !== null && !chatIdOk(projectId))) return res.status(400).json({ error: 'Invalid chat or project id.' });
+    try {
+      const result = await withLock(user.id, async () => {
+        const idx = await loadIndex(user.id), chat = idx.chats.find((item) => item.id === req.params.id);
+        if (!chat) return 'chat';
+        if (projectId && !(idx.projects || []).some((project) => project.id === projectId)) return 'project';
+        const full = await readJson(dataPath(user.id, `chats/${chat.id}.json`));
+        if (!full) return 'chat';
+        chat.projectId = full.projectId = projectId;
+        await writeJson(dataPath(user.id, `chats/${chat.id}.json`), full);
+        await writeJson(dataPath(user.id, 'index.json'), idx, 4 * 1024 * 1024);
+        return 'ok';
+      });
+      if (result === 'chat') return res.status(404).json({ error: 'Chat not found.' });
+      if (result === 'project') return res.status(404).json({ error: 'Project not found.' });
       res.json({ ok: true });
     } catch (e) { fail(res, e); }
   });

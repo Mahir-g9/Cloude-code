@@ -28,8 +28,9 @@ const providerPrefs = (() => {
   }
 })();
 const state = {
-  supabase: null, user: null, mode: "signin", conversations: [], currentChat: null, messages: [],
+  supabase: null, user: null, mode: "signin", conversations: [], projects: [], currentChat: null, messages: [],
   busy: false, abort: null, memory: [], features: { terminal: false, cloud: false, xshellz: false, retentionDays: 30 }, files: [],
+  activeProjectId: null, chatFilter: "all",
   selectedModel: providerPrefs.mode === "gemini" ? providerPrefs.geminiSelected : providerPrefs.mode === "other" ? providerPrefs.customSelected || (providerPrefs.profiles.find((p) => p.id === providerPrefs.selectedProfile)?.selectedModel || "auto") : providerPrefs.cloudSelected,
   providerModelSource: providerPrefs.mode === "gemini" ? { mode: "gemini" } : providerPrefs.mode === "other" ? providerPrefs.customSource || { mode: "other", profileId: providerPrefs.selectedProfile } : { mode: "cloud" },
   providerModels: [], providerSecrets: new Map(), providerKeys: { gemini: "" },
@@ -555,6 +556,10 @@ function syncProviderUI() {
   const mode = state.providerMode;
   document.body.classList.toggle("gemini-theme", mode === "gemini");
   document.body.classList.toggle("custom-theme", mode === "other");
+  $("custom-workspace-tools")?.classList.toggle("hidden", mode !== "other");
+  $("welcome-quiz-launch")?.classList.toggle("hidden", mode !== "other");
+  $("history-heading").textContent = mode === "other" ? "CHATS" : "YOUR CHATS";
+  renderChatList();
   const select = $("provider-mode"); if (select) select.value = mode;
   $("gemini-provider-fields")?.classList.toggle("hidden", mode !== "gemini");
   $("other-provider-fields")?.classList.toggle("hidden", mode !== "other");
@@ -1116,6 +1121,7 @@ async function loadData() {
   const j = await r.json();
   // only the chat LIST is loaded now; a chat's messages are fetched when you open it (so big chats never slow or break the app)
   state.conversations = (j.chats || []).map((c) => ({ ...c, messages: undefined, loaded: false })).sort((a, b) => b.updated_at - a.updated_at);
+  state.projects = Array.isArray(j.projects) ? j.projects.filter((p) => p && typeof p.id === "string" && typeof p.name === "string") : [];
   state.memory = Array.isArray(j.memory) ? j.memory : [];
   state.memorySavedJson = JSON.stringify(state.memory);
   state.dataReady = true;
@@ -1126,12 +1132,14 @@ async function ensureLoaded(chat) {
   const r = await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, { headers: { Authorization: `Bearer ${token}` } });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || `HTTP ${r.status}`); }
   const full = await r.json();
-  chat.messages = full.messages || []; chat.memory = full.memory || []; chat.autoTitle = full.autoTitle; chat.userTitle = full.userTitle; chat.loaded = true;
+  chat.messages = full.messages || []; chat.memory = full.memory || []; chat.autoTitle = full.autoTitle; chat.userTitle = full.userTitle;
+  chat.provider = full.provider || chat.provider || "cloud"; chat.model = full.model || chat.model;
+  chat.modelSource = full.modelSource || chat.modelSource; chat.projectId = full.projectId || null; chat.pinned = !!full.pinned; chat.loaded = true;
 }
 const KEEP_MSGS = 800, KEEP_CHARS = 60000;
 function packChat(c) {   // session-only `extra` is never saved; absurdly long messages are trimmed so one chat can never become unsavable
   const messages = (c.messages || []).slice(-KEEP_MSGS).map((m) => ({ ...m, extra: undefined, content: m.content.length > KEEP_CHARS ? m.content.slice(0, KEEP_CHARS) + "\n…[cut: too long to save]" : m.content }));
-  return { id: c.id, title: c.title, created_at: c.created_at, updated_at: c.updated_at, model: c.model, provider: c.provider || "cloud", memory: c.memory || [], autoTitle: c.autoTitle, userTitle: c.userTitle, messages };
+  return { id: c.id, title: c.title, created_at: c.created_at, updated_at: c.updated_at, model: c.model, modelSource: c.modelSource || null, provider: c.provider || "cloud", projectId: c.projectId || null, pinned: !!c.pinned, memory: c.memory || [], autoTitle: c.autoTitle, userTitle: c.userTitle, messages };
 }
 // gzip big bodies (3-10x smaller on mobile data) and retry flaky server errors (520, 502, 503...) a few times before giving up
 async function sendJson(method, url, obj) {
@@ -1184,8 +1192,14 @@ async function ensureSmallToken(session) {
 /* ---------------------------------------------------------------- chat list */
 function renderChatList() {
   const query = $("chat-search").value.trim().toLowerCase(), list = $("chat-list");
+  const custom = state.providerMode === "other";
+  const filter = custom ? state.chatFilter : "all";
+  renderProjectList();
   list.innerHTML = "";
-  const filtered = state.conversations.filter((c) => c.title.toLowerCase().includes(query));
+  const filtered = state.conversations.filter((c) => c.title.toLowerCase().includes(query)
+    && (!custom || (filter === "all" || (filter === "pinned" ? c.pinned : !c.pinned)))
+    && (!custom || !state.activeProjectId || c.projectId === state.activeProjectId));
+  if (custom) filtered.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.updated_at || 0) - (a.updated_at || 0));
   if (!filtered.length) { list.innerHTML = `<p class="muted empty-note">No chats found</p>`; return; }
   for (const chat of filtered) {
     const row = document.createElement("div");
@@ -1195,24 +1209,108 @@ function renderChatList() {
     title.addEventListener("click", () => openChat(chat.id));
     const pin = document.createElement("button");
     pin.className = "pin-chat"; pin.type = "button"; pin.innerHTML = ico(chat.pinned ? "thumbtack" : "thumbtack-slash"); pin.title = chat.pinned ? "Unpin chat" : "Pin chat";
-    pin.style.cssText = "background: none; border: 0; color: var(--muted); padding: 4px 6px; opacity: 0.6;";
-    pin.addEventListener("click", async (e) => { 
-      e.stopPropagation(); 
-      chat.pinned = !chat.pinned; 
-      renderChatList(); 
-      const token = await getToken();
-      fetch(`/api/chats/${encodeURIComponent(chat.id)}/pin`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ pinned: chat.pinned }) });
+    pin.setAttribute("aria-label", pin.title);
+    pin.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      chat.pinned = !chat.pinned;
+      renderChatList();
+      try {
+        if (state.persist && state.dataReady) {
+          await saveConversations();
+          await sendJson("PATCH", `/api/chats/${encodeURIComponent(chat.id)}/pin`, { pinned: chat.pinned });
+        }
+      } catch (error) {
+        chat.pinned = !chat.pinned; renderChatList(); toast("Could not update pin: " + error.message);
+      }
     });
 
+    if (custom) {
+      const project = document.createElement("button");
+      project.className = "chat-project v-dots"; project.type = "button"; project.innerHTML = ico("folder");
+      project.title = "Move to project"; project.setAttribute("aria-label", project.title);
+      project.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const choices = [{ icon: "folder-open", label: "No project", run: () => setChatProject(chat, null) },
+          ...state.projects.map((p) => ({ icon: "folder", label: p.name, run: () => setChatProject(chat, p.id) }))];
+        choices.push({ icon: "plus", label: "Create project", run: createProject });
+        popupMenu(project, choices);
+      });
+      row.append(title, project, pin);
+    } else row.append(title, pin);
     const del = document.createElement("button");
     del.className = "delete-chat"; del.type = "button"; del.innerHTML = ico("trash-can"); del.title = "Delete chat";
     del.setAttribute("aria-label", "Delete " + chat.title);
     del.addEventListener("click", (e) => { e.stopPropagation(); deleteChat(chat.id); });
-    row.append(title, pin, del); list.append(row);
+    row.append(del); list.append(row);
   }
 }
+function renderProjectList() {
+  const list = $("project-list");
+  if (!list) return;
+  list.replaceChildren();
+  const all = document.createElement("button");
+  all.type = "button"; all.className = "project-item" + (!state.activeProjectId ? " active" : "");
+  all.innerHTML = `${ico("layer-group")}<span>All chats</span>`;
+  all.addEventListener("click", () => { state.activeProjectId = null; renderProjectList(); renderChatList(); });
+  list.append(all);
+  for (const project of state.projects) {
+    const row = document.createElement("div"); row.className = "project-row";
+    const select = document.createElement("button"); select.type = "button";
+    select.className = "project-item" + (state.activeProjectId === project.id ? " active" : "");
+    select.innerHTML = `${ico("folder")}<span></span>`; select.querySelector("span").textContent = project.name;
+    select.addEventListener("click", () => { state.activeProjectId = project.id; renderProjectList(); renderChatList(); });
+    const more = document.createElement("button"); more.type = "button"; more.className = "project-options v-dots icon-btn";
+    more.innerHTML = ico("ellipsis"); more.title = `${project.name} options`; more.setAttribute("aria-label", more.title);
+    more.addEventListener("click", () => popupMenu(more, [
+      { icon: "pen", label: "Rename project", run: () => renameProject(project) },
+      { icon: "trash-can", label: "Delete project", run: () => deleteProject(project) }
+    ]));
+    row.append(select, more); list.append(row);
+  }
+}
+async function createProject() {
+  const name = prompt("Project name"); if (name === null) return;
+  const cleanName = name.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!cleanName) { toast("Enter a project name."); return; }
+  if (state.projects.some((project) => project.name.toLowerCase() === cleanName.toLowerCase())) { toast("A project with that name already exists."); return; }
+  if (!state.persist || !state.dataReady) { toast("Projects need private cloud storage. Configure Supabase storage to save them."); return; }
+  try {
+    const project = { id: uuid(), name: cleanName, created_at: Date.now() };
+    await sendJson("POST", "/api/projects", project);
+    state.projects.push(project); state.activeProjectId = project.id; renderProjectList(); renderChatList(); toast("Project created.");
+  } catch (error) { toast("Could not create project: " + error.message); }
+}
+async function renameProject(project) {
+  const name = prompt("Rename project", project.name); if (name === null) return;
+  const cleanName = name.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!cleanName) { toast("Enter a project name."); return; }
+  if (state.projects.some((item) => item.id !== project.id && item.name.toLowerCase() === cleanName.toLowerCase())) { toast("A project with that name already exists."); return; }
+  try {
+    await sendJson("PUT", `/api/projects/${encodeURIComponent(project.id)}`, { name: cleanName });
+    project.name = cleanName; renderProjectList(); toast("Project renamed.");
+  } catch (error) { toast("Could not rename project: " + error.message); }
+}
+async function deleteProject(project) {
+  if (!confirm(`Delete the project "${project.name}"? Its chats will stay in your history.`)) return;
+  try {
+    await sendJson("DELETE", `/api/projects/${encodeURIComponent(project.id)}`);
+    state.projects = state.projects.filter((item) => item.id !== project.id);
+    state.conversations.forEach((chat) => { if (chat.projectId === project.id) chat.projectId = null; });
+    if (state.activeProjectId === project.id) state.activeProjectId = null;
+    renderProjectList(); renderChatList(); toast("Project deleted.");
+  } catch (error) { toast("Could not delete project: " + error.message); }
+}
+async function setChatProject(chat, projectId) {
+  if (chat.projectId === projectId) return;
+  if (!state.persist || !state.dataReady) { toast("Projects need private cloud storage to organize chats."); return; }
+  try {
+    await saveConversations();
+    await sendJson("PATCH", `/api/chats/${encodeURIComponent(chat.id)}/project`, { projectId });
+    chat.projectId = projectId; renderChatList();
+  } catch (error) { toast("Could not move chat: " + error.message); }
+}
 function createConversation(title = "New chat") {
-  const chat = { id: uuid(), title, created_at: Date.now(), updated_at: Date.now(), messages: [], loaded: true, dirty: true, autoTitle: true, provider: state.providerMode, model: state.selectedModel, modelSource: state.providerModelSource };
+  const chat = { id: uuid(), title, created_at: Date.now(), updated_at: Date.now(), messages: [], loaded: true, dirty: true, autoTitle: true, provider: state.providerMode, model: state.selectedModel, modelSource: state.providerModelSource, projectId: state.providerMode === "other" ? state.activeProjectId : null };
   state.conversations.unshift(chat);
   state.currentChat = chat.id; state.messages = [];
   renderChatList(); renderMessages();
@@ -1964,6 +2062,29 @@ $("new-chat").addEventListener("click", () => {
   renderMessages(); renderChatList(); closeSidebar(); $("message-input").focus();
 });
 $("chat-search").addEventListener("input", renderChatList);
+$("project-create").addEventListener("click", createProject);
+$("chat-filter").addEventListener("change", (event) => { state.chatFilter = event.target.value; renderChatList(); });
+const openQuizDialog = () => $("quiz-modal").classList.remove("hidden");
+$("sidebar-quiz-launch").addEventListener("click", openQuizDialog);
+$("welcome-quiz-launch").addEventListener("click", openQuizDialog);
+$("quiz-close").addEventListener("click", () => $("quiz-modal").classList.add("hidden"));
+$("quiz-cancel").addEventListener("click", () => $("quiz-modal").classList.add("hidden"));
+$("quiz-modal").addEventListener("click", (event) => { if (event.target === $("quiz-modal")) $("quiz-modal").classList.add("hidden"); });
+$("quiz-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (state.providerMode !== "other") { toast("Switch to Other (Custom) mode to create a quiz."); return; }
+  const form = new FormData(event.currentTarget);
+  const topic = String(form.get("topic") || "").trim();
+  const count = Math.max(1, Math.min(15, Number(form.get("count")) || 5));
+  const difficulty = String(form.get("difficulty") || "Mixed");
+  if (!topic) return;
+  const title = `Quiz · ${topic}`.slice(0, 60);
+  createConversation(title);
+  $("quiz-modal").classList.add("hidden");
+  closeSidebar();
+  $("message-input").value = `Create an interactive ${count}-question multiple-choice quiz about "${topic}" at ${difficulty.toLowerCase()} difficulty. Return a short intro and exactly one self-contained fenced card block using this format: \`\`\`card title="${topic.replace(/["\\]/g, "")} quiz" width=720 height=680 interactive=true background="#ffffff". The card must contain the entire working quiz in inline HTML, CSS and JavaScript, with no external assets. Include a clear question/progress display, answer choices, immediate correct/incorrect feedback, score, next-question control, final results, and replay. Make it responsive, keyboard accessible, and monochrome black/white/grayscale. Put correct answers only inside the quiz logic, not in the surrounding text.`;
+  $("composer").requestSubmit();
+});
 
 /* ---------------------------------------------------------------- delete, usage, settings, logout */
 async function deleteChat(id) {

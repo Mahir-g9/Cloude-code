@@ -53,7 +53,15 @@
       </div>
       <button id="new-chat" class="new-chat">＋ <span>New chat</span></button>
       <label class="search-box"><span>⌕</span><input id="chat-search" type="search" placeholder="Search chats"></label>
-      <div class="history-heading">YOUR CHATS</div>
+      <div id="custom-workspace-tools" class="custom-workspace-tools hidden">
+        <button id="sidebar-quiz-launch" class="custom-quiz-launch" type="button"><span>✦</span> Create a quiz</button>
+        <div class="project-section">
+          <div class="project-heading"><strong>Projects</strong><button id="project-create" class="icon-btn" type="button" aria-label="Create project" title="Create project">＋</button></div>
+          <div id="project-list" class="project-list"></div>
+        </div>
+        <label class="chat-filter"><span>Filter chats</span><select id="chat-filter"><option value="all">All chats</option><option value="pinned">Pinned</option><option value="unpinned">Unpinned</option></select></label>
+      </div>
+      <div id="history-heading" class="history-heading">YOUR CHATS</div>
       <div id="chat-list" class="chat-list"></div>
       <div class="side-bottom">
         <div class="user-mini"><div id="avatar" class="avatar">U</div><div class="user-details"><strong id="side-name">User</strong><span id="side-email">email</span></div><button id="settings-open" class="icon-btn" aria-label="Settings">⚙</button></div>
@@ -73,6 +81,7 @@
           <h2>What are we building today?</h2>
           <p>Start a conversation. AI features can be connected later.</p>
           <div class="coming-soon"><span class="status-dot"></span> AI integration not connected yet</div>
+          <button id="welcome-quiz-launch" class="welcome-quiz-launch hidden" type="button"><span>✦</span><strong>Create a quiz</strong><small>Build an interactive quiz from any topic</small></button>
         </div>
         <div id="messages" class="messages"></div>
       </section>
@@ -106,6 +115,15 @@
       <p class="muted">You can sign in again anytime.</p>
       <div class="modal-actions"><button id="cancel-logout" class="secondary-btn">Cancel</button><button id="confirm-logout" class="danger-btn">Log out</button></div>
     </div>
+  </div>
+
+  <div id="quiz-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="quiz-title">
+    <form id="quiz-form" class="modal-card quiz-card">
+      <div class="modal-head"><div><h2 id="quiz-title">Create a quiz</h2><p class="muted">Choose a topic and let your selected model build an interactive quiz.</p></div><button id="quiz-close" class="icon-btn" type="button" aria-label="Close">×</button></div>
+      <label class="field"><span>Topic</span><input name="topic" required maxlength="120" placeholder="e.g. The water cycle"></label>
+      <div class="quiz-options"><label class="field"><span>Questions</span><select name="count"><option>5</option><option>8</option><option>10</option><option>15</option></select></label><label class="field"><span>Difficulty</span><select name="difficulty"><option>Mixed</option><option>Easy</option><option>Medium</option><option>Hard</option></select></label></div>
+      <div class="modal-actions"><button id="quiz-cancel" class="secondary-btn" type="button">Cancel</button><button class="primary-btn" type="submit">Start quiz</button></div>
+    </form>
   </div>
 
   <div id="toast" class="toast" role="status"></div>
