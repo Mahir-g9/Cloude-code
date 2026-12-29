@@ -617,9 +617,18 @@ function openCreateAI() {
   let modal = $("create-ai-modal");
   if (!modal) {
     modal = document.createElement("div"); modal.id = "create-ai-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
-    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Groq</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Groq"></label><label class="field"><span>API key</span><input name="key" type="password" required autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
+    modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Groq</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Groq"></label><label class="field"><span>API key</span><input name="key" type="password" required autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><div class="provider-actions"><button type="button" class="secondary-btn" data-copy-google-url>Copy Google API URL</button></div><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
     document.body.append(modal);
     modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) modal.classList.add("hidden"); });
+    modal.querySelector("[data-copy-google-url]").addEventListener("click", async () => {
+      const copied = await copyText("https://generativelanguage.googleapis.com/v1beta/openai");
+      if (copied) {
+        modal.querySelector('[name="url"]').value = "https://generativelanguage.googleapis.com/v1beta/openai";
+        toast("Google API URL copied and added to the field.");
+      } else {
+        toast("Could not copy automatically. Enter https://generativelanguage.googleapis.com/v1beta/openai");
+      }
+    });
     modal.querySelector("form").addEventListener("submit", createAIProfile);
   }
   const profile = activeOtherProfile();
