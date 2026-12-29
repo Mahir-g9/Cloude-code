@@ -598,6 +598,8 @@ function selectedModelSupportsFileInput() {
   return state.providerMode === "cloud" ? supported.length === candidates.length : supported.length > 0;
 }
 let providerAlbumSource = "gemini";
+let providerAlbumMenuSource = null;
+let editingProviderProfileId = null;
 function openProviderAlbum() {
   let modal = $("provider-album-modal");
   if (!modal) {
@@ -607,11 +609,22 @@ function openProviderAlbum() {
     document.body.append(modal);
     modal.addEventListener("click", (e) => {
       if (e.target === modal || e.target.closest("[data-close]")) modal.classList.add("hidden");
+      if (!e.target.closest(".provider-album-tab") && providerAlbumMenuSource) {
+        providerAlbumMenuSource = null; renderProviderAlbum();
+      }
       if (e.target.closest("[data-create-ai]")) openCreateAI();
       if (e.target.closest("[data-add-model]")) addCustomProviderModel();
+      const menuToggle = e.target.closest("[data-ai-menu-toggle]");
+      if (menuToggle) {
+        providerAlbumMenuSource = providerAlbumMenuSource === menuToggle.dataset.aiMenuToggle ? null : menuToggle.dataset.aiMenuToggle;
+        renderProviderAlbum(); return;
+      }
+      const menuAction = e.target.closest("[data-ai-action]");
+      if (menuAction) { handleProviderAlbumAction(menuAction.dataset.aiAction, menuAction.dataset.aiSource); return; }
       const selectSource = e.target.closest("[data-album-source]");
       if (selectSource) {
         providerAlbumSource = selectSource.dataset.albumSource;
+        providerAlbumMenuSource = null;
         if (providerAlbumSource !== "gemini") providerPrefs.selectedProfile = providerAlbumSource;
         saveProviderPrefs(); renderProviderAlbum();
       }
@@ -645,9 +658,23 @@ function renderProviderAlbum() {
   list.replaceChildren();
   const sources = [{ id: "gemini", label: "Gemini" }, ...[...providerPrefs.profiles].sort((a, b) => b.createdAt - a.createdAt).map((profile) => ({ id: profile.id, label: profile.name }))];
   for (const source of sources) {
+    const tab = document.createElement("div"); tab.className = "provider-album-tab";
     const button = document.createElement("button"); button.type = "button";
     button.className = (source.id === providerAlbumSource ? "primary-btn" : "secondary-btn");
-    button.dataset.albumSource = source.id; button.textContent = source.label; tabs.append(button);
+    button.dataset.albumSource = source.id; button.textContent = source.label; tab.append(button);
+    const menuButton = document.createElement("button"); menuButton.type = "button"; menuButton.className = "icon-btn provider-ai-menu-toggle";
+    menuButton.dataset.aiMenuToggle = source.id; menuButton.setAttribute("aria-label", `${source.label} options`); menuButton.title = `${source.label} options`; menuButton.innerHTML = ico("ellipsis-vertical");
+    tab.append(menuButton);
+    if (providerAlbumMenuSource === source.id) {
+      const menu = document.createElement("div"); menu.className = "provider-ai-menu"; menu.setAttribute("role", "menu");
+      for (const [action, label] of [["edit", "Edit"], ["delete", "Delete"]]) {
+        const item = document.createElement("button"); item.type = "button"; item.dataset.aiAction = action; item.dataset.aiSource = source.id;
+        item.setAttribute("role", "menuitem"); item.textContent = label; item.className = action === "delete" ? "danger-text" : "";
+        menu.append(item);
+      }
+      tab.append(menu);
+    }
+    tabs.append(tab);
   }
   const mode = providerAlbumSource === "gemini" ? "gemini" : "other";
   const profile = mode === "other" ? providerProfile(providerAlbumSource) : null;
@@ -671,34 +698,97 @@ function renderProviderAlbum() {
     list.append(empty);
   }
 }
-function openCreateAI() {
+function handleProviderAlbumAction(action, sourceId) {
+  providerAlbumMenuSource = null;
+  if (sourceId === "gemini") {
+    if (action === "edit") {
+      $("provider-album-modal").classList.add("hidden");
+      $("settings-modal").classList.remove("hidden");
+      $("provider-mode").value = "gemini";
+      $("provider-mode").dispatchEvent(new Event("change"));
+      $("gemini-api-key").focus();
+      return;
+    }
+    if (!confirm("Delete the Gemini provider setup? This removes its loaded model list and clears the Gemini API key from this page session. Your other providers will remain unchanged.")) return;
+    providerPrefs.geminiModels = [];
+    providerPrefs.geminiEnabledModels = [];
+    providerPrefs.geminiSelected = "auto";
+    state.providerKeys.gemini = "";
+    $("gemini-api-key").value = "";
+    for (const key of Object.keys(providerPrefs.cooldowns)) if (key.startsWith("gemini:gemini:")) delete providerPrefs.cooldowns[key];
+    if (state.providerModelSource?.mode === "gemini") {
+      state.selectedModel = "auto"; state.providerModelSource = null;
+      providerPrefs.customSelected = "auto"; providerPrefs.customSource = null;
+    }
+    if (state.providerMode === "gemini") { state.selectedModel = "auto"; state.providerModelSource = { mode: "gemini" }; }
+    saveProviderPrefs(); syncProviderUI(); renderProviderAlbum(); toast("Gemini provider setup deleted.");
+    return;
+  }
+
+  const profile = providerProfile(sourceId);
+  if (!profile) return;
+  if (action === "edit") {
+    providerPrefs.selectedProfile = profile.id;
+    state.providerMode = "other";
+    saveProviderPrefs(); syncProviderUI();
+    openCreateAI(profile.id);
+    return;
+  }
+  if (!confirm(`Delete ${profile.name}? Its profile and this page session's API key will be removed. Other provider profiles and Gemini will remain unchanged.`)) return;
+  providerPrefs.profiles = providerPrefs.profiles.filter((item) => item.id !== profile.id);
+  state.providerSecrets.delete(profile.id);
+  for (const key of Object.keys(providerPrefs.cooldowns)) if (key.startsWith(`other:${profile.id}:`)) delete providerPrefs.cooldowns[key];
+  if (providerPrefs.selectedProfile === profile.id) providerPrefs.selectedProfile = providerPrefs.profiles[0]?.id || "";
+  if (providerPrefs.customSource?.mode === "other" && providerPrefs.customSource.profileId === profile.id) {
+    providerPrefs.customSource = null; providerPrefs.customSelected = "auto";
+  }
+  if (state.providerModelSource?.mode === "other" && state.providerModelSource.profileId === profile.id) {
+    state.providerModelSource = null; state.selectedModel = "auto";
+    if (state.providerMode === "other") providerPrefs.customSelected = "auto";
+  }
+  if (providerAlbumSource === profile.id) providerAlbumSource = "gemini";
+  saveProviderPrefs(); syncProviderUI(); renderProviderAlbum(); toast(`${profile.name} deleted.`);
+}
+function openCreateAI(profileId = activeOtherProfile()?.id || null) {
   let modal = $("create-ai-modal");
   if (!modal) {
     modal = document.createElement("div"); modal.id = "create-ai-modal"; modal.className = "modal hidden"; modal.setAttribute("role", "dialog"); modal.setAttribute("aria-modal", "true");
     modal.innerHTML = `<form class="modal-card provider-modal"><div class="modal-head"><div><h2>Create AI</h2><p class="muted">OpenAI-compatible providers, including Groq</p></div><button class="icon-btn" type="button" data-close aria-label="Close">×</button></div><label class="field"><span>Name (optional)</span><input name="name" maxlength="50" placeholder="Groq"></label><label class="field"><span>API key</span><input name="key" type="password" required autocomplete="off"></label><label class="field"><span>Model URL (base URL)</span><input name="url" type="url" required placeholder="https://api.groq.com/openai/v1"></label><p class="provider-secret-note">The key is kept in memory for this page session and is sent directly to the provider, not stored by Cloud Code.</p><div class="provider-status" data-create-status></div><div class="provider-actions"><button type="button" class="secondary-btn" data-close>Cancel</button><button class="primary-btn" type="submit">Fetch models</button></div></form>`;
     document.body.append(modal);
-    modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) modal.classList.add("hidden"); });
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal || e.target.closest("[data-close]")) {
+        modal.classList.add("hidden"); editingProviderProfileId = null;
+      }
+    });
     modal.querySelector("form").addEventListener("submit", createAIProfile);
   }
-  const profile = activeOtherProfile();
+  editingProviderProfileId = profileId;
+  const profile = providerProfile(profileId);
+  modal.querySelector("h2").textContent = profile ? "Edit AI" : "Create AI";
   modal.querySelector('[name="name"]').value = profile?.name || "";
   modal.querySelector('[name="url"]').value = profile?.baseUrl || "";
   modal.querySelector('[name="key"]').value = "";
   modal.querySelector("[data-create-status]").textContent = profile ? "Re-enter this profile's key to refresh or reconnect it." : "";
+  modal.querySelector('[type="submit"]').textContent = profile ? "Save changes and fetch models" : "Fetch models";
   modal.classList.remove("hidden");
 }
 async function createAIProfile(event) {
   event.preventDefault();
   const form = event.currentTarget, status = form.querySelector("[data-create-status]"), submit = form.querySelector('[type="submit"]');
+  const editingId = editingProviderProfileId;
   const key = form.elements.key.value.trim(), baseUrl = form.elements.url.value.trim();
   submit.disabled = true; status.textContent = "Fetching models…";
   try {
     const models = await fetchOpenAIModels(baseUrl, key);
     if (!models.length) throw new Error("The provider returned no models.");
     const normalizedUrl = normalizeProviderBaseUrl(baseUrl);
-    let profile = providerPrefs.profiles.find((p) => p.baseUrl === normalizedUrl);
+    const editingProfile = providerProfile(editingId);
+    const collision = providerPrefs.profiles.find((p) => p.baseUrl === normalizedUrl && p.id !== editingProfile?.id);
+    if (collision) throw new Error(`Another AI profile already uses ${normalizedUrl}.`);
+    let profile = editingProfile || collision || providerPrefs.profiles.find((p) => p.baseUrl === normalizedUrl);
     if (profile) {
       profile.name = form.elements.name.value.trim() || new URL(normalizedUrl).hostname;
+      profile.baseUrl = normalizedUrl;
       profile.models = models;
     } else {
       profile = { id: uuid(), name: form.elements.name.value.trim() || new URL(normalizedUrl).hostname, baseUrl: normalizedUrl, models, selectedModel: "auto", createdAt: Date.now() };
@@ -712,7 +802,7 @@ async function createAIProfile(event) {
     providerAlbumSource = profile.id;
     form.elements.key.value = "";
     saveProviderPrefs(); syncProviderUI(); renderProviderAlbum();
-    $("create-ai-modal").classList.add("hidden"); toast(`Loaded ${models.length} models.`);
+    $("create-ai-modal").classList.add("hidden"); editingProviderProfileId = null; toast(`Loaded ${models.length} models.`);
   } catch (e) { status.textContent = e.message; }
   finally { submit.disabled = false; }
 }

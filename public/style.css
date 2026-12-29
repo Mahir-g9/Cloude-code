@@ -276,6 +276,13 @@ a { color: var(--accent); }
 .provider-model-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
 .provider-model-row strong { overflow-wrap: anywhere; }
 .provider-model-row small { display: block; color: var(--muted); }
+.provider-album-tab { position: relative; display: flex; flex: 1 1 auto; align-items: center; gap: 3px; }
+.provider-album-tab > [data-album-source] { flex: 1; min-width: 0; }
+.provider-ai-menu-toggle { flex: 0 0 auto !important; min-width: 36px; }
+.provider-ai-menu { position: absolute; z-index: 6; top: calc(100% + 4px); right: 0; display: grid; min-width: 120px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px #0003; }
+.provider-ai-menu button { flex: none; width: 100%; border: 0; background: transparent; padding: 8px 10px; text-align: left; }
+.provider-ai-menu button:hover { background: var(--chip); }
+.provider-ai-menu button.danger-text { color: var(--danger-text); }
 .provider-capability { color: var(--muted); font-size: 12px; }
 .provider-secret-note { font-size: 12px; color: var(--muted); margin: 0; }
 .provider-file-btn:disabled { opacity: .45; cursor: not-allowed; }
