@@ -1289,6 +1289,48 @@ function setupSettingsMenu() {
   $("settings-close").addEventListener("click", () => { filesShown = 3; renderFilesList(); show(0); });
   show(0);
 }
+function setupSuggestions() {
+  const KEY = "cc_suggestions_v1";
+  const defaults = [
+    { icon: "code", text: "Help me fix a bug in my code" },
+    { icon: "wand-magic-sparkles", text: "Make a cool animation card" },
+    { icon: "lightbulb", text: "Give me an app idea" }
+  ];
+  const box = document.createElement("div");
+  box.style.cssText = "width:100%;margin-top:28px;text-align:left";
+  $("welcome").append(box);
+  const draw = (list) => {
+    box.innerHTML = "";
+    for (const item of list.slice(0, 3)) {
+      const icon = /^[a-z0-9-]{1,30}$/.test(item.icon) ? item.icon : "lightbulb";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.style.cssText = "display:flex;align-items:center;gap:18px;width:100%;padding:14px 8px;border:0;background:none;color:var(--text);text-align:left";
+      b.innerHTML = `<i class="fa-solid fa-${icon}" style="width:24px;text-align:center;font-size:18px" aria-hidden="true"></i><span></span>`;
+      b.querySelector("span").textContent = item.text;
+      b.onclick = () => { if (state.busy) return; $("message-input").value = item.text; $("composer").requestSubmit(); };
+      box.append(b);
+    }
+  };
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  draw(saved?.list?.length ? saved.list : defaults);
+  if (saved && Date.now() - saved.at < 21600000) return;
+  let tries = 0;
+  const make = async () => {
+    if (!state.user || !state.conversations.length || state.busy) { if (++tries < 20) setTimeout(make, 3000); return; }
+    if (state.providerMode === "cloud") return;
+    try {
+      const titles = state.conversations.slice(0, 15).map((c) => c.title).join("; ");
+      const r = await providerCompletion([{ role: "user", content: `Write 3 short chat suggestions (max 7 words each) for this user. Recent chat titles: ${titles}. Reply with only a JSON array like [{"icon":"code","text":"..."}]. icon is a Font Awesome 6 free solid icon name without "fa-".` }], new AbortController().signal, () => {}, []);
+      const list = JSON.parse(r.content.match(/\[[\s\S]*\]/)[0]).filter((x) => typeof x?.text === "string" && x.text.trim()).map((x) => ({ icon: String(x.icon), text: x.text.slice(0, 80) }));
+      if (!list.length) return;
+      localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), list }));
+      draw(list);
+    } catch (e) { console.warn("Suggestions:", e); }
+  };
+  setTimeout(make, 3000);
+}
 function setupSettingsPanel() {
   const wrap = document.createElement("div");
   wrap.className = "settings-extra";
@@ -2933,7 +2975,7 @@ function closeSidebar() { $("sidebar").classList.remove("open"); }
 async function init() {
   try { state.providerSkills = JSON.parse(localStorage.getItem("cc_provider_skills_v1") || "[]").filter((s) => typeof s?.name === "string" && typeof s?.content === "string").slice(0, 30); }
   catch { state.providerSkills = []; }
-  decorateStaticUI(); setupComposer(); setupSettingsPanel(); setupGitHubSettings(); setupSettingsMenu(); setupAttachmentUI(); syncProviderUI();
+  decorateStaticUI(); setupComposer(); setupSettingsPanel(); setupGitHubSettings(); setupSettingsMenu(); setupSuggestions(); setupAttachmentUI(); syncProviderUI();
   try {
     const response = await fetch("/api/config", { cache: "no-store" });
     const config = await response.json();
