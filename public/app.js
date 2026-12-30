@@ -2601,6 +2601,7 @@ $("composer").addEventListener("submit", async (event) => {
     chat.model = state.selectedModel; chat.provider = state.providerMode; chat.modelSource = state.providerModelSource; chat.messages = chat.messages || [];
     const attached = state.pendingProviderFile;
     state.pendingProviderFile = null;
+    document.getElementById("paste-preview")?.remove();
     const userContent = attached ? `${content}\n[Image attached: ${attached.name}]` : content;
     chat.messages.push({ id: uuid(), role: "user", content: userContent, created_at: Date.now() });
     chat.updated_at = Date.now(); state.messages = chat.messages;
@@ -3012,6 +3013,27 @@ async function loadCreditsDashboard() {
 // UPDATE 4: DIRECT-TO-SUPABASE UPLOADS
 // Bypasses Render's RAM limit by uploading directly from the browser
 // ==========================================
+function showPastedImage() {
+  document.getElementById("paste-preview")?.remove();
+  const file = state.pendingProviderFile;
+  if (!file) return;
+  const box = document.createElement("div");
+  box.id = "paste-preview";
+  box.style.cssText = "position:relative;display:inline-block;margin:0 0 8px";
+  box.innerHTML = `<img alt="Attached image" style="display:block;width:72px;height:72px;object-fit:cover;border-radius:12px;border:1px solid var(--border)"><button type="button" aria-label="Remove image" style="position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:#fff;color:#000;font-weight:800">×</button>`;
+  box.querySelector("img").src = file.dataUrl;
+  box.querySelector("button").onclick = () => { state.pendingProviderFile = null; showPastedImage(); };
+  $("composer").prepend(box);
+}
+document.addEventListener("paste", async (e) => {
+  if (e.target?.id !== "message-input") return;
+  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+  const file = item?.getAsFile();
+  if (!file) return;
+  e.preventDefault();
+  await handleDirectUpload(file);
+  showPastedImage();
+});
 async function handleDirectUpload(file) {
   try {
     if (!selectedModelSupportsFileInput() || !file.type.startsWith("image/")) throw new Error("The selected model does not support this image file.");
