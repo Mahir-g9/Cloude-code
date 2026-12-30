@@ -522,3 +522,13 @@ body.custom-theme .brand-mark::before, body.custom-theme .welcome-logo::before {
 .set-menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 12px; border: 0; border-radius: 10px; background: none; text-align: left; font-weight: 700; }
 .set-menu button.active { background: var(--sel); }
 .set-menu button.danger { color: var(--danger-text); margin-top: 12px; }
+
+/* bottom gradient, blue send button, no disclaimer text */
+.disclaimer { font-size: 0; line-height: 0; margin: 0 0 10px; }
+@media (prefers-color-scheme: dark) {
+  .workspace { background: linear-gradient(180deg, #000 0%, #000 48%, #050a1a 66%, #0c1638 82%, #172a6e 100%) !important; }
+  .workspace .topbar, .workspace .chat-area { background: transparent !important; }
+  .workspace .topbar { border-bottom-color: transparent; }
+  .workspace .composer { background: #1d1d1e !important; border-color: transparent !important; border-radius: 30px; padding: 14px 14px 10px; box-shadow: none; }
+  .workspace .send-btn { background: #1f3a93 !important; color: #fff !important; border-radius: 50% !important; }
+}
