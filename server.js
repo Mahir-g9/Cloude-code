@@ -1641,6 +1641,7 @@ async function startWeb() {
     memory: { backend: 'memory', on: (c) => c.memory, desc: 'Read, summarize, add to or remove from the user\'s memory. "permanent" memory is kept across all chats; "chat" memory only for this conversation. Use add when the user tells you something worth remembering or asks you to remember it.', spec: { action: str({ req: true, enum: ['read', 'summary', 'add', 'remove'] }), scope: str({ enum: ['chat', 'permanent', 'both'], desc: 'Required for add/remove. read/summary default to both.' }), text: str({ max: 160, desc: 'For add: the short fact to remember' }), index: { type: 'int', min: 1, max: 25, desc: 'For remove: the item number from read' } } },
     card: { backend: 'ui', on: () => true, desc: 'Show a virtual card in chat. Use a complete self-contained HTML document with inline CSS and JavaScript. It runs in an isolated sandbox; external scripts are limited to cdnjs, jsdelivr, or unpkg; fetch/XHR/WebSocket are blocked.', spec: cardSpec },
     clickable_quiz_card: { backend: 'ui', on: () => true, desc: CLICKABLE_QUIZ_TOOL_PROMPT, spec: cardSpec },
+    github_write: { backend: 'ui', on: () => true, desc: "Create or edit one file in the user's GitHub repository. The user approves it on a card after this call, so never claim it is already pushed. To edit, give old (exact unique text) and new. To create or rewrite, give content.", spec: { owner: str({ req: true, max: 40 }), repo: str({ req: true, max: 100 }), path: str({ req: true, max: 300 }), message: str({ req: true, max: 200 }), old: str({ max: 30000 }), new: str({ max: 30000 }), content: str({ max: 100000 }) } },
     manage_personal_tools: { backend: 'ui', on: () => true, desc: 'Manage only user-created prompt tools: list, create, edit, or delete. A personal tool is a name and plain-language prompt, not executable code. Never modify built-in/system tools.', spec: { action: str({ req: true, enum: ['list', 'create', 'edit', 'delete'] }), tool_id: str({ max: 80 }), name: str({ max: 40 }), prompt: str({ max: 6000 }) } },
     // ---- internal tools: ONLY reachable through `command` ----
     list_files: { hidden: true, backend: 'termux', on: (c) => c.terminal, spec: { path: str({ max: 300 }) } },
@@ -2040,6 +2041,10 @@ Tools: you cannot run raw shell commands. ${restrictTools ? 'Only the tools expl
           return a.action === 'create' ? `Created personal tool "${nextName}". It can be selected with /${slug}.`
             : a.action === 'edit' ? `Updated personal tool "${nextName}". It can be selected with /${slug}.`
               : `Deleted personal tool "${target.name}". System tools were not changed.`;
+        }
+        if (name === 'github_write') {
+          send('github_write', a);
+          return 'Sent to the user for approval. It is not pushed yet.';
         }
         const card = { id, title: a.title || '', html: a.html, width: a.width ?? 360, height: a.height ?? (name === 'clickable_quiz_card' ? 680 : 240), background: a.background || (name === 'clickable_quiz_card' ? '#0b0b0b' : '#ffffff'), interactive: a.interactive === true, live: a.live !== false };
         send('card', card);

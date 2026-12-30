@@ -1937,6 +1937,7 @@ const PROVIDER_TOOL_DEFS = [
   { name: "card", description: "Show a visual or interactive virtual card in chat. Return complete self-contained HTML, CSS, and JavaScript.", parameters: PROVIDER_CARD_PARAMETERS },
   { name: "clickable_quiz_card", description: CLICKABLE_QUIZ_TOOL_PROMPT, parameters: PROVIDER_CARD_PARAMETERS },
   { name: "manage_personal_tools", description: "Manage only user-created prompt tools. You may list, create, edit, or delete personal tools; never modify built-in/system tools. A personal tool is a name and plain-language prompt, not executable code.", parameters: { type: "object", properties: { action: { type: "string", enum: ["list", "create", "edit", "delete"] }, tool_id: { type: "string" }, name: { type: "string" }, prompt: { type: "string" } }, required: ["action"] } },
+  { name: "github_write", description: "Create or edit one file in the user's GitHub repository (commits and pushes). The user approves each change on a card. To edit, read the file first and give old (exact unique text) and new. To create or rewrite a file, give content.", parameters: { type: "object", properties: { owner: { type: "string" }, repo: { type: "string" }, path: { type: "string" }, message: { type: "string" }, old: { type: "string" }, new: { type: "string" }, content: { type: "string" } }, required: ["owner", "repo", "path", "message"] } },
   { name: "add_skill", description: "Add a user-provided reusable skill instruction. It is stored in this browser and, when available, the user's Puter file storage. Ask before saving instructions the user did not request.", parameters: { type: "object", properties: { name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"] } }
 ].map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
 const PROVIDER_TOOL_BY_SELECTION = {
@@ -2103,10 +2104,88 @@ async function providerCompletion(messages, signal, onEvent, toolDefinitions) {
   }
   throw lastError || new Error("No available model responded.");
 }
+const GH_KEY = "cc_github_token_v1";
+function ghHeaders() {
+  const token = localStorage.getItem(GH_KEY);
+  return { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+function setupGitHubSettings() {
+  const box = document.createElement("div");
+  box.innerHTML = `<label class="field"><span>GitHub token (Contents: read and write)</span><input id="gh-token" type="password" autocomplete="off" placeholder="github_pat_..."></label><button id="gh-connect" type="button" class="secondary-btn"></button> <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Get token</a><p id="gh-status" class="note"></p>`;
+  $("logout-btn").before(box);
+  const show = (text) => {
+    const on = !!localStorage.getItem(GH_KEY);
+    $("gh-connect").textContent = on ? "Disconnect GitHub" : "Connect GitHub";
+    $("gh-status").textContent = text || (on ? "GitHub connected" : "Not connected");
+  };
+  $("gh-connect").addEventListener("click", async () => {
+    if (localStorage.getItem(GH_KEY)) { localStorage.removeItem(GH_KEY); return show(); }
+    const token = $("gh-token").value.trim();
+    if (!token) return show("Paste your token first");
+    try {
+      const r = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) return show("Token rejected by GitHub");
+      const user = await r.json();
+      localStorage.setItem(GH_KEY, token);
+      $("gh-token").value = "";
+      show(`Connected as ${user.login}`);
+    } catch { show("Could not reach GitHub"); }
+  });
+  $("logout-btn").addEventListener("click", () => { localStorage.removeItem(GH_KEY); show(); });
+  show();
+}
+let ghQueue = Promise.resolve();
+function askGitHubApproval(a) {
+  return new Promise((resolve) => {
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:16px";
+    wrap.innerHTML = `<div style="width:100%;max-width:440px;max-height:85vh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:18px;padding:20px"><h3 style="margin:0 0 12px">The AI wants to edit your code</h3><p><b>Repository:</b> <span data-repo></span><br><b>File:</b> <span data-path></span><br><b>Commit:</b> <span data-msg></span></p><pre style="max-height:180px;overflow:auto;background:var(--code-bg);padding:10px;border-radius:10px;white-space:pre-wrap;font-size:12px"></pre><p>Allow to edit, create and push?</p><div style="display:flex;gap:10px"><button data-no style="flex:1;padding:12px;border:0;border-radius:12px;font-weight:700;background:${dark ? "#fff" : "#000"};color:${dark ? "#000" : "#fff"}">Deny</button><button data-yes style="flex:1;padding:12px;border:0;border-radius:12px;font-weight:700;background:#16833a;color:#fff">Once</button></div></div>`;
+    const q = (s) => wrap.querySelector(s);
+    q("[data-repo]").textContent = `${a.owner}/${a.repo}`;
+    q("[data-path]").textContent = a.path;
+    q("[data-msg]").textContent = a.message;
+    q("pre").textContent = a.old ? `REMOVE:\n${a.old}\n\nADD:\n${a.new || ""}` : a.content || "";
+    const done = (ok) => { wrap.remove(); resolve(ok); };
+    q("[data-no]").onclick = () => done(false);
+    q("[data-yes]").onclick = () => done(true);
+    document.body.append(wrap);
+  });
+}
+function githubWrite(a) {
+  const job = ghQueue.then(() => doGitHubWrite(a));
+  ghQueue = job.catch(() => {});
+  return job;
+}
+async function doGitHubWrite(a) {
+  const { owner, repo, path, message } = a;
+  if (!localStorage.getItem(GH_KEY)) throw new Error("Connect GitHub in Settings first.");
+  if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo) || !path || path.includes("..") || path.startsWith("/")) throw new Error("Invalid repository or path.");
+  if (!a.old && typeof a.content !== "string") throw new Error("Give old and new, or content.");
+  if (!(await askGitHubApproval(a))) return "The user denied this change. Do not retry it.";
+  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const got = await fetch(url, { headers: ghHeaders(), cache: "no-store" });
+  const file = await got.json().catch(() => ({}));
+  if (!got.ok && got.status !== 404) throw new Error(file.message || `GitHub returned ${got.status}.`);
+  let text = a.content;
+  if (a.old) {
+    if (!got.ok || file.encoding !== "base64") throw new Error("File not found or too large to edit.");
+    const current = new TextDecoder().decode(Uint8Array.from(atob(file.content.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+    const parts = current.split(a.old);
+    if (parts.length !== 2) throw new Error("The old text must match exactly once.");
+    text = parts.join(a.new || "");
+  }
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  const put = await fetch(url, { method: "PUT", headers: ghHeaders(), body: JSON.stringify({ message, content: btoa(binary), ...(got.ok ? { sha: file.sha } : {}) }) });
+  const result = await put.json().catch(() => ({}));
+  if (!put.ok) throw new Error(result.message || `GitHub returned ${put.status}.`);
+  return `Committed and pushed ${path} to ${owner}/${repo}.`;
+}
 async function readGitHubRepository({ owner, repo, path = "", ref = "" }) {
   if (!/^[\w.-]{1,39}$/.test(owner) || !/^[\w.-]{1,100}$/.test(repo) || path.includes("..") || path.startsWith("/")) throw new Error("Use a valid public GitHub repository and relative path.");
   const endpoint = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-  const response = await fetch(endpoint, { headers: { Accept: "application/vnd.github+json" } });
+  const response = await fetch(endpoint, { headers: ghHeaders() });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.message || `GitHub returned ${response.status}.`);
   if (Array.isArray(data)) return data.slice(0, 100).map((f) => `${f.type === "dir" ? "dir " : "file"} ${f.path}`).join("\n") || "(empty directory)";
@@ -2117,11 +2196,11 @@ async function readGitHubRepository({ owner, repo, path = "", ref = "" }) {
 }
 async function searchGitHubRepository({ owner, repo, query, ref = "" }) {
   if (!/^[\w.-]{1,39}$/.test(owner) || !/^[\w.-]{1,100}$/.test(repo) || !query?.trim()) throw new Error("Use a repository and a non-empty search query.");
-  const meta = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers: { Accept: "application/vnd.github+json" } });
+  const meta = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers: ghHeaders() });
   if (!meta.ok) throw new Error(`GitHub repository lookup failed (${meta.status}).`);
   const branch = await meta.json();
   const actualRef = ref || branch.default_branch;
-  const treeResponse = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(actualRef)}?recursive=1`, { headers: { Accept: "application/vnd.github+json" } });
+  const treeResponse = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(actualRef)}?recursive=1`, { headers: ghHeaders() });
   const tree = await treeResponse.json().catch(() => ({}));
   if (!treeResponse.ok) throw new Error(tree.message || `GitHub tree lookup failed (${treeResponse.status}).`);
   const files = (tree.tree || []).filter((f) => f.type === "blob" && f.size <= 100000 && /\.(md|txt|js|jsx|ts|tsx|json|html|css|py|go|rs|java|yml|yaml)$/i.test(f.path)).slice(0, 20);
@@ -2189,6 +2268,7 @@ async function runProviderTool(call, context) {
     context.onEvent("card", { id: uuid(), title, html, width, height, background, interactive: args.interactive !== false, live: args.live !== false });
     return `The ${name === "clickable_quiz_card" ? "clickable quiz" : "virtual card"} is now displayed in the chat.`;
   }
+  if (name === "github_write") return githubWrite(args);
   if (name === "manage_personal_tools") return managePersonalTools(args);
   if (name.startsWith("personal_tool__")) {
     const slug = name.slice("personal_tool__".length);
@@ -2413,6 +2493,7 @@ $("composer").addEventListener("submit", async (event) => {
       else if (ev === "approval_end") { endApproval(p, d); setStatus(p, "Working…"); }
       else if (ev === "card") { asst.extra.cards.push(d); p.cards.append(buildCard(d)); area.scrollTop = area.scrollHeight; }
       else if (ev === "personal_tools") applyPersonalToolsEvent(d);
+      else if (ev === "github_write") githubWrite(d).then(toast, (e) => toast(e.message));
       else if (ev === "memory") applyMemoryEvent(d, chat, asst, p);
       else if (ev === "file") { asst.files.push({ name: d.name, size: d.size, expires_at: d.expires_at }); p.files.append(fileCard(d)); area.scrollTop = area.scrollHeight; loadFiles(); }
       else if (ev === "notice") toast(d.text);
@@ -2690,7 +2771,7 @@ function closeSidebar() { $("sidebar").classList.remove("open"); }
 async function init() {
   try { state.providerSkills = JSON.parse(localStorage.getItem("cc_provider_skills_v1") || "[]").filter((s) => typeof s?.name === "string" && typeof s?.content === "string").slice(0, 30); }
   catch { state.providerSkills = []; }
-  decorateStaticUI(); setupComposer(); setupSettingsPanel(); setupAttachmentUI(); syncProviderUI();
+  decorateStaticUI(); setupComposer(); setupSettingsPanel(); setupGitHubSettings(); setupAttachmentUI(); syncProviderUI();
   try {
     const response = await fetch("/api/config", { cache: "no-store" });
     const config = await response.json();
