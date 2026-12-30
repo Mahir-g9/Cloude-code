@@ -589,7 +589,14 @@ const applyTheme = () => { const m = document.querySelector('meta[name="theme-co
 darkMq.addEventListener?.("change", applyTheme); applyTheme();
 
 /* keyboard-safe height (fixes the layout jumping when the keyboard opens) */
-const setViewportHeight = () => document.documentElement.style.setProperty("--app-h", (window.visualViewport?.height || window.innerHeight) + "px");
+let fullHeight = 0, lastWidth = 0;
+const setViewportHeight = () => {
+  const height = window.visualViewport?.height || window.innerHeight;
+  if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; fullHeight = 0; }
+  fullHeight = Math.max(fullHeight, height);
+  document.documentElement.classList.toggle("kb-open", fullHeight - height > 150);
+  document.documentElement.style.setProperty("--app-h", height + "px");
+};
 window.visualViewport?.addEventListener("resize", setViewportHeight);
 window.addEventListener("resize", setViewportHeight);
 setViewportHeight();

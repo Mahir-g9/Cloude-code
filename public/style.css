@@ -490,3 +490,7 @@ body.no-scroll { overflow: hidden; }
 .custom-theme #provider-album-modal .provider-model-list { flex: 1; max-height: none; min-height: 0; }
 .custom-theme #provider-album-modal .provider-album-tabs { overflow: visible; flex-wrap: wrap; }
 .custom-theme #provider-album-modal .provider-album-tab { min-width: 140px; }
+
+/* keyboard open: no space for nav buttons */
+html.kb-open .disclaimer { padding-bottom: 0; margin-bottom: 4px; }
+.topbar { height: calc(58px + env(safe-area-inset-top, 0px)); flex-basis: calc(58px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
