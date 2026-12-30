@@ -494,3 +494,14 @@ body.no-scroll { overflow: hidden; }
 /* keyboard open: no space for nav buttons */
 html.kb-open .disclaimer { padding-bottom: 0; margin-bottom: 4px; }
 .topbar { height: calc(58px + env(safe-area-inset-top, 0px)); flex-basis: calc(58px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+
+/* app logo */
+.brand-mark, .welcome-logo, .message-row:not(.user) .message-avatar,
+body.custom-theme .brand-mark, body.custom-theme .welcome-logo {
+  position: relative; font-size: 0; background: transparent; border-radius: 0; color: var(--text);
+}
+body.custom-theme .brand-mark::before, body.custom-theme .welcome-logo::before { content: none; }
+.brand-mark::after, .welcome-logo::after, .message-row:not(.user) .message-avatar::after {
+  content: ""; position: absolute; inset: 0; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%2748%2028%20416%20456%27%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20stroke-width%3D%2734%27%20d%3D%27M256%2048L436%20152V360L256%20464L76%20360V152Z%27/%3E%3Cpath%20stroke-width%3D%2716%27%20d%3D%27M256%20160L339%20208V304L256%20352L173%20304V208ZM173%20208L256%20256L339%20208M256%20256V352%27/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%2748%2028%20416%20456%27%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20stroke-width%3D%2734%27%20d%3D%27M256%2048L436%20152V360L256%20464L76%20360V152Z%27/%3E%3Cpath%20stroke-width%3D%2716%27%20d%3D%27M256%20160L339%20208V304L256%20352L173%20304V208ZM173%20208L256%20256L339%20208M256%20256V352%27/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+}
