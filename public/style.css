@@ -532,3 +532,7 @@ body.custom-theme .brand-mark::before, body.custom-theme .welcome-logo::before {
   .workspace .composer { background: #1d1d1e !important; border-color: transparent !important; border-radius: 30px; padding: 14px 14px 10px; box-shadow: none; }
   .workspace .send-btn { background: #1f3a93 !important; color: #fff !important; border-radius: 50% !important; }
 }
+
+/* big greeting */
+.welcome h2 { font-size: 32px; font-weight: 400; line-height: 1.25; }
+.welcome > p, .welcome .coming-soon, .welcome .welcome-quiz-launch { display: none !important; }

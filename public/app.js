@@ -1291,6 +1291,10 @@ function setupSettingsMenu() {
 }
 function setupSuggestions() {
   const KEY = "cc_suggestions_v1";
+  const title = $("welcome").querySelector("h2");
+  const greet = () => { title.textContent = `The mic is yours, ${$("side-name").textContent.trim() || "friend"}`; };
+  new MutationObserver(greet).observe($("side-name"), { childList: true, characterData: true, subtree: true });
+  greet();
   const defaults = [
     { icon: "code", text: "Help me fix a bug in my code" },
     { icon: "wand-magic-sparkles", text: "Make a cool animation card" },
@@ -3062,10 +3066,62 @@ function showPastedImage() {
   const box = document.createElement("div");
   box.id = "paste-preview";
   box.style.cssText = "position:relative;display:inline-block;margin:0 0 8px";
-  box.innerHTML = `<img alt="Attached image" style="display:block;width:72px;height:72px;object-fit:cover;border-radius:12px;border:1px solid var(--border)"><button type="button" aria-label="Remove image" style="position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:#fff;color:#000;font-weight:800">×</button>`;
-  box.querySelector("img").src = file.dataUrl;
-  box.querySelector("button").onclick = () => { state.pendingProviderFile = null; showPastedImage(); };
+  const dot = "position:absolute;width:26px;height:26px;border-radius:50%;border:0;background:#fff;color:#000;font-size:12px";
+  box.innerHTML = `<img alt="Attached image" style="display:block;width:88px;height:88px;object-fit:cover;border-radius:14px;border:1px solid var(--border)"><button type="button" data-x aria-label="Remove image" style="${dot};top:-7px;right:-7px">${ico("xmark")}</button><button type="button" data-pen aria-label="Mark image" style="${dot};bottom:-4px;right:-7px">${ico("pen")}</button>`;
+  const img = box.querySelector("img");
+  img.src = file.dataUrl;
+  img.onclick = box.querySelector("[data-pen]").onclick = openMarkup;
+  box.querySelector("[data-x]").onclick = () => { state.pendingProviderFile = null; showPastedImage(); };
   $("composer").prepend(box);
+}
+function openMarkup() {
+  const file = state.pendingProviderFile;
+  if (!file) return;
+  document.activeElement?.blur();
+  const photo = new Image();
+  photo.onload = () => {
+    const scale = Math.min(1, 2000 / Math.max(photo.width, photo.height));
+    const view = document.createElement("canvas"), ink = document.createElement("canvas");
+    view.width = ink.width = Math.round(photo.width * scale);
+    view.height = ink.height = Math.round(photo.height * scale);
+    const vc = view.getContext("2d"), ic = ink.getContext("2d");
+    const paint = () => {
+      vc.fillStyle = "#fff"; vc.fillRect(0, 0, view.width, view.height);
+      vc.drawImage(photo, 0, 0, view.width, view.height); vc.drawImage(ink, 0, 0);
+    };
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "position:fixed;inset:0;z-index:10000;background:#000;color:#fff;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top,0px)) 10px calc(14px + env(safe-area-inset-bottom,0px))";
+    const b = "border:0;border-radius:50%;width:48px;height:48px;background:#222;color:#fff;font-size:18px";
+    wrap.innerHTML = `<div style="display:flex;justify-content:space-between"><button type="button" data-close aria-label="Close" style="${b}">${ico("xmark")}</button><button type="button" data-done aria-label="Done" style="${b}">${ico("check")}</button></div><div data-stage style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;margin:10px 0"></div><div style="display:flex;justify-content:center;gap:18px"><button type="button" data-tool="pen" aria-label="Pen" style="${b}">${ico("pen")}</button><button type="button" data-tool="eraser" aria-label="Eraser" style="${b}">${ico("eraser")}</button></div>`;
+    view.style.cssText = "max-width:100%;max-height:100%;touch-action:none";
+    wrap.querySelector("[data-stage]").append(view);
+    let tool = "pen", last = null;
+    const pick = (name) => {
+      tool = name;
+      wrap.querySelectorAll("[data-tool]").forEach((x) => { const on = x.dataset.tool === name; x.style.background = on ? "#fff" : "#222"; x.style.color = on ? "#000" : "#fff"; });
+    };
+    wrap.querySelectorAll("[data-tool]").forEach((x) => { x.onclick = () => pick(x.dataset.tool); });
+    const point = (e) => { const r = view.getBoundingClientRect(); return { x: (e.clientX - r.left) * view.width / r.width, y: (e.clientY - r.top) * view.height / r.height }; };
+    const line = (from, to) => {
+      const unit = view.width / view.getBoundingClientRect().width;
+      ic.globalCompositeOperation = tool === "eraser" ? "destination-out" : "source-over";
+      ic.strokeStyle = "#e53945"; ic.lineCap = "round"; ic.lineJoin = "round";
+      ic.lineWidth = (tool === "eraser" ? 30 : 7) * unit;
+      ic.beginPath(); ic.moveTo(from.x, from.y); ic.lineTo(to.x + 0.01, to.y); ic.stroke();
+      paint();
+    };
+    view.onpointerdown = (e) => { view.setPointerCapture(e.pointerId); last = point(e); line(last, last); };
+    view.onpointermove = (e) => { if (!last) return; const next = point(e); line(last, next); last = next; };
+    view.onpointerup = view.onpointercancel = () => { last = null; };
+    wrap.querySelector("[data-close]").onclick = () => wrap.remove();
+    wrap.querySelector("[data-done]").onclick = () => {
+      state.pendingProviderFile = { name: file.name, dataUrl: view.toDataURL("image/jpeg", 0.9) };
+      wrap.remove(); showPastedImage();
+    };
+    document.body.append(wrap);
+    pick("pen"); paint();
+  };
+  photo.src = file.dataUrl;
 }
 document.addEventListener("paste", async (e) => {
   if (e.target?.id !== "message-input") return;
@@ -3087,6 +3143,7 @@ async function handleDirectUpload(file) {
       reader.readAsDataURL(file);
     });
     state.pendingProviderFile = { name: file.name, dataUrl };
+    showPastedImage();
     toast(`Attached ${file.name}. Send a message to include it.`);
   } catch (e) {
     toast("Upload error: " + e.message);
