@@ -2198,34 +2198,30 @@ async function providerCompletion(messages, signal, onEvent, toolDefinitions) {
   }
   throw lastError || new Error("No available model responded.");
 }
-const GH_KEY = "cc_github_token_v1";
 function ghHeaders() {
-  const token = localStorage.getItem(GH_KEY);
-  return { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  return { Accept: "application/vnd.github+json", "X-CC": "1" };
 }
 function setupGitHubSettings() {
+  localStorage.removeItem("cc_github_token_v1");
   const box = document.createElement("div");
-  box.innerHTML = `<label class="field"><span>GitHub token (Contents: read and write)</span><input id="gh-token" type="password" autocomplete="off" placeholder="github_pat_..."></label><button id="gh-connect" type="button" class="secondary-btn"></button> <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Get token</a><p id="gh-status" class="note"></p>`;
+  box.style.cssText = "border:1px solid #fff;outline:1px solid var(--border);border-radius:16px;padding:16px;margin:16px 0;text-align:center";
+  box.innerHTML = `<button type="button" style="width:100%;padding:14px;border:1px solid #fff;border-radius:12px;background:#000;color:#fff;font-weight:800;font-family:var(--font)"><i class="fa-brands fa-github" aria-hidden="true"></i> <span></span></button><p class="note"></p>`;
   $("logout-btn").before(box);
-  const show = (text) => {
-    const on = !!localStorage.getItem(GH_KEY);
-    $("gh-connect").textContent = on ? "Disconnect GitHub" : "Connect GitHub";
-    $("gh-status").textContent = text || (on ? "GitHub connected" : "Not connected");
+  const label = box.querySelector("span"), note = box.querySelector("p");
+  let connected = false;
+  const show = async () => {
+    const r = await fetch("/api/gh/user", { cache: "no-store" }).catch(() => null);
+    const user = r?.ok ? await r.json() : null;
+    connected = !!user;
+    label.textContent = connected ? "Disconnect GitHub" : "Connect with GitHub";
+    note.textContent = connected ? `Connected as ${user.login}` : "Not connected";
   };
-  $("gh-connect").addEventListener("click", async () => {
-    if (localStorage.getItem(GH_KEY)) { localStorage.removeItem(GH_KEY); return show(); }
-    const token = $("gh-token").value.trim();
-    if (!token) return show("Paste your token first");
-    try {
-      const r = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${token}` } });
-      if (!r.ok) return show("Token rejected by GitHub");
-      const user = await r.json();
-      localStorage.setItem(GH_KEY, token);
-      $("gh-token").value = "";
-      show(`Connected as ${user.login}`);
-    } catch { show("Could not reach GitHub"); }
-  });
-  $("logout-btn").addEventListener("click", () => { localStorage.removeItem(GH_KEY); show(); });
+  box.querySelector("button").onclick = async () => {
+    if (!connected) return location.assign("/auth/github/login");
+    await fetch("/auth/github/logout", { method: "POST" });
+    show();
+  };
+  $("logout-btn").addEventListener("click", () => fetch("/auth/github/logout", { method: "POST" }).then(show));
   show();
 }
 let ghQueue = Promise.resolve();
@@ -2253,12 +2249,11 @@ function githubWrite(a) {
 }
 async function doGitHubWrite(a) {
   const { owner, repo, path, message } = a;
-  if (!localStorage.getItem(GH_KEY)) throw new Error("Connect GitHub in Settings first.");
   if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo) || !path || path.includes("..") || path.startsWith("/")) throw new Error("Invalid repository or path.");
   if (!a.old && typeof a.content !== "string") throw new Error("Give old and new, or content.");
   if (a.old && typeof a.new !== "string") throw new Error("Missing new text for edit.");
   if (!(await askGitHubApproval(a))) return "The user denied this change. Do not retry it.";
-  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const url = `/api/gh/repos/${owner}/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
   const got = await fetch(url, { headers: ghHeaders(), cache: "no-store" });
   const file = await got.json().catch(() => ({}));
   if (!got.ok && got.status !== 404) throw new Error(file.message || `GitHub returned ${got.status}.`);
@@ -2279,7 +2274,7 @@ async function doGitHubWrite(a) {
 }
 async function readGitHubRepository({ owner, repo, path = "", ref = "" }) {
   if (!/^[\w.-]{1,39}$/.test(owner) || !/^[\w.-]{1,100}$/.test(repo) || path.includes("..") || path.startsWith("/")) throw new Error("Use a valid public GitHub repository and relative path.");
-  const endpoint = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+  const endpoint = `/api/gh/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path.split("/").filter(Boolean).map(encodeURIComponent).join("/")}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
   const response = await fetch(endpoint, { headers: ghHeaders() });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.message || `GitHub returned ${response.status}.`);
@@ -2291,11 +2286,11 @@ async function readGitHubRepository({ owner, repo, path = "", ref = "" }) {
 }
 async function searchGitHubRepository({ owner, repo, query, ref = "" }) {
   if (!/^[\w.-]{1,39}$/.test(owner) || !/^[\w.-]{1,100}$/.test(repo) || !query?.trim()) throw new Error("Use a repository and a non-empty search query.");
-  const meta = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers: ghHeaders() });
+  const meta = await fetch(`/api/gh/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers: ghHeaders() });
   if (!meta.ok) throw new Error(`GitHub repository lookup failed (${meta.status}).`);
   const branch = await meta.json();
   const actualRef = ref || branch.default_branch;
-  const treeResponse = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(actualRef)}?recursive=1`, { headers: ghHeaders() });
+  const treeResponse = await fetch(`/api/gh/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(actualRef)}?recursive=1`, { headers: ghHeaders() });
   const tree = await treeResponse.json().catch(() => ({}));
   if (!treeResponse.ok) throw new Error(tree.message || `GitHub tree lookup failed (${treeResponse.status}).`);
   const files = (tree.tree || []).filter((f) => f.type === "blob" && f.size <= 100000 && /\.(md|txt|js|jsx|ts|tsx|json|html|css|py|go|rs|java|yml|yaml)$/i.test(f.path)).slice(0, 20);

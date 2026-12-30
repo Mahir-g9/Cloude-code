@@ -955,6 +955,67 @@ async function startWeb() {
   ]);
 
   const app = express();
+  // ---------- GitHub sign-in: the token lives only in an encrypted HttpOnly cookie ----------
+  const ghKey = crypto.createHash('sha256').update(process.env.SESSION_SECRET || '').digest();
+  const ghReady = () => ['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'APP_URL'].every((k) => process.env[k]);
+  const appUrl = () => process.env.APP_URL.replace(/\/+$/, '');
+  const cookie = (req, name) => (req.headers.cookie || '').split('; ').find((c) => c.startsWith(name + '='))?.slice(name.length + 1) || '';
+  const setCookie = (res, name, value, age) => res.append('Set-Cookie', `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`);
+  const seal = (data) => {
+    const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', ghKey, iv);
+    const body = Buffer.concat([c.update(JSON.stringify(data)), c.final()]);
+    return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64url');
+  };
+  const unseal = (text) => {
+    try {
+      const b = Buffer.from(text, 'base64url'), d = crypto.createDecipheriv('aes-256-gcm', ghKey, b.subarray(0, 12));
+      d.setAuthTag(b.subarray(12, 28));
+      return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString());
+    } catch { return null; }
+  };
+  const ghToken = async (params) => {
+    const r = await fetch('https://github.com/login/oauth/access_token', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: process.env.GITHUB_CLIENT_ID, client_secret: process.env.GITHUB_CLIENT_SECRET, ...params }) });
+    const j = await r.json();
+    if (!j.access_token) throw new Error(j.error_description || 'GitHub sign-in failed');
+    return { t: j.access_token, r: j.refresh_token, e: j.expires_in ? Date.now() + j.expires_in * 1000 : 0 };
+  };
+  const ghSession = async (req, res) => {
+    if (!ghReady()) return null;
+    let s = unseal(cookie(req, 'gh_session'));
+    if (s?.e && s.e < Date.now() + 60000) {
+      try { s = await ghToken({ grant_type: 'refresh_token', refresh_token: s.r }); setCookie(res, 'gh_session', seal(s), 15552000); }
+      catch { s = null; setCookie(res, 'gh_session', '', 0); }
+    }
+    return s;
+  };
+  app.get('/auth/github/login', (req, res) => {
+    if (!ghReady()) return res.status(503).send('Add the 4 GitHub variables in Render first.');
+    const state = crypto.randomBytes(16).toString('hex');
+    setCookie(res, 'gh_state', state, 600);
+    res.redirect('https://github.com/login/oauth/authorize?' + new URLSearchParams({ client_id: process.env.GITHUB_CLIENT_ID, redirect_uri: appUrl() + '/auth/github/callback', state }));
+  });
+  app.get('/auth/github/callback', async (req, res) => {
+    const { code, state } = req.query;
+    if (!ghReady() || !code || !state || state !== cookie(req, 'gh_state')) return res.status(400).send('Sign-in expired. Go back and try again.');
+    try {
+      const s = await ghToken({ code, redirect_uri: appUrl() + '/auth/github/callback' });
+      setCookie(res, 'gh_state', '', 0);
+      setCookie(res, 'gh_session', seal(s), 15552000);
+      res.redirect('/');
+    } catch (e) { res.status(400).type('text').send(e.message); }
+  });
+  app.post('/auth/github/logout', (req, res) => { setCookie(res, 'gh_session', '', 0); res.json({ ok: true }); });
+  app.use('/api/gh', express.json({ limit: '2mb' }), async (req, res) => {
+    try {
+      const read = req.method === 'GET' && (req.path === '/user' || req.path.startsWith('/repos/'));
+      const write = req.method === 'PUT' && /^\/repos\/[\w.-]+\/[\w.-]+\/contents\/.+/.test(req.path) && req.get('x-cc') === '1';
+      if (!read && !write) return res.status(403).json({ message: 'Not allowed.' });
+      const s = await ghSession(req, res);
+      if (write && !s) return res.status(401).json({ message: 'Connect GitHub in Settings first.' });
+      const r = await fetch('https://api.github.com' + req.url, { method: req.method, headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cloude-code', ...(s ? { Authorization: `Bearer ${s.t}` } : {}), ...(write ? { 'Content-Type': 'application/json' } : {}) }, body: write ? JSON.stringify(req.body) : undefined });
+      res.status(r.status).type('json').send(await r.text());
+    } catch { res.status(502).json({ message: 'Could not reach GitHub.' }); }
+  });
   const PORT = process.env.PORT || 3000;
   const RUNNER_URL = (process.env.RUNNER_URL || '').replace(/\/+$/, '');
   const RUNNER_SECRET = process.env.RUNNER_SECRET || '';
