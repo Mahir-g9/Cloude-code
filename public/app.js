@@ -466,12 +466,51 @@ async function fileAction(name, mode) {
     else { const a = document.createElement("a"); a.href = j.url; a.download = name; a.rel = "noopener"; document.body.append(a); a.click(); a.remove(); }
   } catch (e) { if (w) w.close(); toast(e.message); }
 }
+function madeCard(f) {
+  const el = document.createElement("div");
+  el.style.cssText = "display:flex;align-items:center;gap:12px;padding:12px 14px;margin:8px 0;border:1px solid var(--border);border-radius:14px;background:var(--surface)";
+  el.innerHTML = `<span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong></strong><br><small style="color:var(--muted)"></small></span><button type="button" class="secondary-btn" aria-label="Download">${ico("download")}</button>`;
+  el.querySelector("strong").textContent = f.name;
+  el.querySelector("small").textContent = f.name.split(".").pop().toUpperCase();
+  el.querySelector("button").onclick = async () => {
+    try {
+      let blob;
+      if (/\.pdf$/i.test(f.name)) {
+        const { jsPDF } = await import("https://cdn.jsdelivr.net/npm/jspdf@2.5.2/+esm");
+        const doc = new jsPDF({ unit: "pt", format: "a4" });
+        let y = 50;
+        for (const line of doc.splitTextToSize(f.content, 495)) {
+          if (y > 790) { doc.addPage(); y = 50; }
+          doc.text(line, 50, y); y += 18;
+        }
+        blob = doc.output("blob");
+      } else blob = new Blob([f.content], { type: "text/plain;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob); link.download = f.name;
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    } catch (e) { toast(`Download failed: ${e.message}`); }
+  };
+  return el;
+}
+function cardHtml(c) {
+  const hook = `<script>(()=>{let paused=false;const media=new Set(),audio=new Set();
+const play=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){media.add(this);return paused?Promise.resolve():play.call(this)};
+const AC=window.AudioContext||window.webkitAudioContext;if(AC){const W=class extends AC{constructor(...a){super(...a);audio.add(this);if(paused)this.suspend()}resume(){return paused?Promise.resolve():super.resume()}};window.AudioContext=window.webkitAudioContext=W}
+addEventListener("message",e=>{if(e.source!==parent||!e.data||e.data.type!=="card-audio")return;paused=e.data.paused;document.querySelectorAll("audio,video").forEach(m=>media.add(m));
+media.forEach(m=>{if(paused){if(!m.paused){m.dataset.held="1";m.pause()}}else if(m.dataset.held){delete m.dataset.held;play.call(m)}});
+audio.forEach(x=>paused?x.suspend():x.resume());if(window.speechSynthesis)paused?speechSynthesis.pause():speechSynthesis.resume()});
+document.addEventListener("play",e=>{media.add(e.target);if(paused)e.target.pause()},true)})()<\/script>`;
+  const at = c.html.match(/<head[^>]*>/i) || c.html.match(/<!doctype[^>]*>/i);
+  const i = at ? at.index + at[0].length : 0;
+  return c.html.slice(0, i) + hook + c.html.slice(i);
+}
 function fileCard(f) {
   const el = document.createElement("div");
   el.className = "file-card";
   el.innerHTML = `<span class="fc-ic">${ico(fileIcon(f.name))}</span><span class="fc-text"><strong></strong><small></small></span><span class="fc-actions">${canOpen(f.name) ? `<button type="button" class="fc-open" title="Open" aria-label="Open">${ico("arrow-up-right-from-square")}</button>` : ""}<button type="button" class="fc-dl" title="Download" aria-label="Download">${ico("download")}</button></span>`;
   el.querySelector("strong").textContent = f.name;
-  el.querySelector("small").textContent = fmtSize(f.size) + (f.expires_at ? " · deletes " + new Date(f.expires_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+  el.querySelector("small").textContent = f.name.split(".").pop().toUpperCase() + " · " + fmtSize(f.size) + (f.expires_at ? " · deletes " + new Date(f.expires_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
   el.querySelector(".fc-dl").addEventListener("click", () => fileAction(f.name, "download"));
   el.querySelector(".fc-open")?.addEventListener("click", () => fileAction(f.name, "open"));
   return el;
@@ -1702,7 +1741,7 @@ function paintAssistant(content, msg, live = false) {
   setBody(p, msg.content || "", live);
   if (msg.extra) { setThink(p, msg.extra.thinking, msg.extra.thinkMs, false); if (!live) for (const t of msg.extra.tools) paintTool(p, t); }
   p.files.innerHTML = ""; for (const f of msg.files || []) p.files.append(fileCard(f));
-  p.cards.innerHTML = ""; for (const c of msg.extra?.cards || []) p.cards.append(buildCard(c));
+  p.cards.innerHTML = ""; for (const c of msg.extra?.cards || []) p.cards.append(buildCard(c)); for (const f of msg.extra?.made || []) p.cards.append(madeCard(f));
   p.notes.innerHTML = ""; for (const n of msg.extra?.notes || []) addMemNote(p, n);
   if (!live && msg.content) addActions(content, msg);
   return p;
@@ -1830,7 +1869,7 @@ const cardRegistry = new Set();
 window.addEventListener("message", (e) => {
   for (const r of cardRegistry) {
     if (!r.iframe.isConnected) { cardRegistry.delete(r); continue; }
-    if (e.source === r.iframe.contentWindow && e.data && e.data.type === "card-ready") r.iframe.contentWindow.postMessage({ type: "card", html: r.card.html, background: r.card.background, live: r.card.live !== false }, "*");
+    if (e.source === r.iframe.contentWindow && e.data && e.data.type === "card-ready") r.iframe.contentWindow.postMessage({ type: "card", html: cardHtml(r.card), background: r.card.background, live: r.card.live !== false }, "*");
   }
 });
 const cardCtx = (c) => ({ title: c.title || "Card", code: c.html, lang: "html", file: (c.title || "card").replace(/[^\w.-]+/g, "_") + ".html", card: c });
@@ -1842,7 +1881,23 @@ function buildCard(c, opts = {}) {
   el.querySelector(".card-title").textContent = c.title || "";
   el.querySelector(".card-badges").textContent = `${c.live === false ? "Static" : "Live"} · ${interactive ? "Tap to play" : "View only"}`;
   const stage = el.querySelector(".card-stage");
+  const bar = el.querySelector(".card-bar");
+  if (!opts.full) el.style.marginInline = "auto";
+  const pause = document.createElement("button");
+  pause.type = "button"; pause.className = "card-btn"; pause.title = "Pause audio";
+  pause.innerHTML = ico("pause");
+  let held = false;
+  pause.onclick = () => {
+    held = !held;
+    pause.innerHTML = ico(held ? "play" : "pause");
+    el.querySelector("iframe").contentWindow.postMessage({ type: "card-audio", paused: held }, "*");
+  };
+  bar.insertBefore(pause, el.querySelector(".card-open"));
   stage.style.setProperty("--w", c.width || 360); stage.style.setProperty("--h", c.height || 240);
+  const ratio = String(c.ratio || "").match(/^\s*(\d+(?:\.\d+)?)\s*[:\/x]\s*(\d+(?:\.\d+)?)\s*$/);
+  if (ratio && +ratio[1] && +ratio[2]) stage.style.setProperty("--h", (c.width || 360) * ratio[2] / ratio[1]);
+  stage.style.marginInline = "auto";
+  if (c.bar === false) { bar.style.display = "none"; el.style.border = "0"; el.style.background = "transparent"; }
   if (c.background) stage.style.background = c.background;
   const iframe = el.querySelector("iframe");
   iframe.setAttribute("sandbox", "allow-scripts allow-pointer-lock");
@@ -1925,7 +1980,7 @@ async function streamChat(payload, token, signal, onEvent) {
 }
 
 const CLICKABLE_QUIZ_TOOL_PROMPT = `Create one playable multiple-choice quiz as a self-contained HTML/CSS/JavaScript virtual card. Follow this visual and interaction brief: use a near-black page with a large rounded charcoal panel, subtle gray borders, white/gray typography, and generous spacing. At the top show “Question X / N” with a small progress chevron and a hint/lightbulb button that reveals a clue, never the answer. Make the question prominent, then show four large vertically stacked answer choices with A/B/C/D letter badges. Let the player select an answer, give clear correct/incorrect feedback, and provide a Next button at the bottom-right. After the last question, show a results view with the quiz title, a semicircular score gauge with green and orange arcs, percentage and encouraging feedback, plus Review, Try again, and New quiz controls. Review should expand each question and reveal the correct answer and explanation; Try again restarts, and New quiz shuffles a fresh set if available. Keep all visible copy in the user's language. Keep it mobile-first, responsive, keyboard-accessible, and fully functional; keep answers in quiz logic rather than revealing them before selection. Use inline CSS and JavaScript only, no network requests or external assets.`;
-const PROVIDER_CARD_PARAMETERS = { type: "object", properties: { title: { type: "string" }, html: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, background: { type: "string" }, interactive: { type: "boolean" }, live: { type: "boolean" } }, required: ["html"] };
+const PROVIDER_CARD_PARAMETERS = { type: "object", properties: { title: { type: "string" }, html: { type: "string" }, width: { type: "integer" }, height: { type: "integer" }, background: { type: "string" }, interactive: { type: "boolean" }, bar: { type: "boolean", description: "false hides the top bar" }, ratio: { type: "string", description: "Any width:height, e.g. 1:1 or 9:16" }, live: { type: "boolean" } }, required: ["html"] };
 const PROVIDER_TOOL_DEFS = [
   { name: "command", description: "Run a scoped Puter/GitHub action, not a shell. Supported: `repo owner/name [path]`, `skill list`, or `skill add <name> | <skill text>`. Never claim arbitrary terminal commands can run.", parameters: { type: "object", properties: { line: { type: "string" } }, required: ["line"] } },
   { name: "read_github_repo", description: "Read a public GitHub repository file, or list a repository directory. No git clone or terminal is used.", parameters: { type: "object", properties: { owner: { type: "string" }, repo: { type: "string" }, path: { type: "string" }, ref: { type: "string" } }, required: ["owner", "repo"] } },
@@ -1938,10 +1993,11 @@ const PROVIDER_TOOL_DEFS = [
   { name: "clickable_quiz_card", description: CLICKABLE_QUIZ_TOOL_PROMPT, parameters: PROVIDER_CARD_PARAMETERS },
   { name: "manage_personal_tools", description: "Manage only user-created prompt tools. You may list, create, edit, or delete personal tools; never modify built-in/system tools. A personal tool is a name and plain-language prompt, not executable code.", parameters: { type: "object", properties: { action: { type: "string", enum: ["list", "create", "edit", "delete"] }, tool_id: { type: "string" }, name: { type: "string" }, prompt: { type: "string" } }, required: ["action"] } },
   { name: "github_write", description: "Create or edit one file in the user's GitHub repository (commits and pushes). The user approves each change on a card. To edit, read the file first and give old (exact unique text) and new. To create or rewrite a file, give content.", parameters: { type: "object", properties: { owner: { type: "string" }, repo: { type: "string" }, path: { type: "string" }, message: { type: "string" }, old: { type: "string" }, new: { type: "string" }, content: { type: "string" } }, required: ["owner", "repo", "path", "message"] } },
+  { name: "make_file", description: "Give the user a downloadable file card: md, txt, json, csv, html, code or pdf (content is plain Latin text). Cannot make mp4 or other binary files.", parameters: { type: "object", properties: { name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"] } },
   { name: "add_skill", description: "Add a user-provided reusable skill instruction. It is stored in this browser and, when available, the user's Puter file storage. Ask before saving instructions the user did not request.", parameters: { type: "object", properties: { name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"] } }
 ].map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
 const PROVIDER_TOOL_BY_SELECTION = {
-  "web-search": ["search_web"], memory: ["memory"], "chat-name": ["chat_title"], artifact: ["save_file"],
+  "web-search": ["search_web"], memory: ["memory"], "chat-name": ["chat_title"], artifact: ["save_file", "make_file"],
   "virtual-card": ["card"], "clickable-quiz-by-virtual-card": ["clickable_quiz_card"], "manage-tools": ["manage_personal_tools"]
 };
 function providerToolDefinitions(selection, userTools) {
@@ -2162,6 +2218,7 @@ async function doGitHubWrite(a) {
   if (!localStorage.getItem(GH_KEY)) throw new Error("Connect GitHub in Settings first.");
   if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo) || !path || path.includes("..") || path.startsWith("/")) throw new Error("Invalid repository or path.");
   if (!a.old && typeof a.content !== "string") throw new Error("Give old and new, or content.");
+  if (a.old && typeof a.new !== "string") throw new Error("Missing new text for edit.");
   if (!(await askGitHubApproval(a))) return "The user denied this change. Do not retry it.";
   const url = `https://api.github.com/repos/${owner}/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
   const got = await fetch(url, { headers: ghHeaders(), cache: "no-store" });
@@ -2177,7 +2234,7 @@ async function doGitHubWrite(a) {
   }
   let binary = "";
   for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
-  const put = await fetch(url, { method: "PUT", headers: ghHeaders(), body: JSON.stringify({ message, content: btoa(binary), ...(got.ok ? { sha: file.sha } : {}) }) });
+  const put = await fetch(url, { method: "PUT", headers: { ...ghHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ message, content: btoa(binary), ...(got.ok ? { sha: file.sha } : {}) }) });
   const result = await put.json().catch(() => ({}));
   if (!put.ok) throw new Error(result.message || `GitHub returned ${put.status}.`);
   return `Committed and pushed ${path} to ${owner}/${repo}.`;
@@ -2265,10 +2322,16 @@ async function runProviderTool(call, context) {
     const height = Math.max(80, Math.min(900, Number(args.height) || (name === "clickable_quiz_card" ? 680 : 240)));
     const background = String(args.background || (name === "clickable_quiz_card" ? "#0b0b0b" : "#1c1c1c")).slice(0, 40);
     if (!/^(#[0-9a-fA-F]{3,8}|transparent|[a-z]{3,20}|(rgb|hsl)a?\([0-9.,%\sdeg]+\))$/.test(background)) throw new Error("The card background must be a CSS color.");
-    context.onEvent("card", { id: uuid(), title, html, width, height, background, interactive: args.interactive !== false, live: args.live !== false });
+    context.onEvent("card", { id: uuid(), title, html, width, height, background, interactive: args.interactive !== false, bar: args.bar !== false, ratio: args.ratio, live: args.live !== false });
     return `The ${name === "clickable_quiz_card" ? "clickable quiz" : "virtual card"} is now displayed in the chat.`;
   }
   if (name === "github_write") return githubWrite(args);
+  if (name === "make_file") {
+    const file = { name: String(args.name || "").replace(/[\\/]/g, "_").slice(0, 100), content: String(args.content ?? "") };
+    if (!/\.[a-z0-9]+$/i.test(file.name) || /\.(mp4|mp3|png|jpe?g|zip|docx|xlsx)$/i.test(file.name)) throw new Error("Unsupported file type.");
+    context.onEvent("made", file);
+    return `${file.name} is ready to download.`;
+  }
   if (name === "manage_personal_tools") return managePersonalTools(args);
   if (name.startsWith("personal_tool__")) {
     const slug = name.slice("personal_tool__".length);
@@ -2492,6 +2555,7 @@ $("composer").addEventListener("submit", async (event) => {
       } else if (ev === "approval") { showApproval(p, d); setStatus(p, "Waiting for your approval…"); area.scrollTop = area.scrollHeight; }
       else if (ev === "approval_end") { endApproval(p, d); setStatus(p, "Working…"); }
       else if (ev === "card") { asst.extra.cards.push(d); p.cards.append(buildCard(d)); area.scrollTop = area.scrollHeight; }
+      else if (ev === "made") { (asst.extra.made ||= []).push(d); p.cards.append(madeCard(d)); area.scrollTop = area.scrollHeight; }
       else if (ev === "personal_tools") applyPersonalToolsEvent(d);
       else if (ev === "github_write") githubWrite(d).then(toast, (e) => toast(e.message));
       else if (ev === "memory") applyMemoryEvent(d, chat, asst, p);
@@ -2524,7 +2588,7 @@ $("composer").addEventListener("submit", async (event) => {
       if (thinkingStillOpen(asst)) asst.extra.thinkDone = true;
       if (!asst.content.trim() && asst.files.length) asst.content = "Saved to your files: " + asst.files.map((f) => f.name).join(", ");
       if (!asst.files.length) delete asst.files;
-      const keep = asst.content.trim().length > 0 || asst.files.length > 0 || asst.extra.cards.length > 0;
+      const keep = asst.content.trim().length > 0 || asst.files.length > 0 || asst.extra.cards.length > 0 || asst.extra.made?.length > 0;
       if (!keep) { chat.messages = chat.messages.filter((m) => m !== asst); state.messages = chat.messages; }
       if (p) { setStatus(p, null); if (keep) { const c = p.body.parentElement; setBody(p, asst.content, false); setThink(p, asst.extra.thinking, asst.extra.thinkMs, false); addActions(c, asst); } else renderMessages(); }
       chat.updated_at = Date.now();

@@ -1631,7 +1631,7 @@ async function startWeb() {
   // (no shell exists) and mapped to a typed call. Nothing outside this table can run, and unknown fields are rejected.
   const str = (o) => ({ type: 'string', ...o });
   const CLICKABLE_QUIZ_TOOL_PROMPT = `Create one playable multiple-choice quiz as a self-contained HTML/CSS/JavaScript virtual card. Follow this visual and interaction brief: use a near-black page with a large rounded charcoal panel, subtle gray borders, white/gray typography, and generous spacing. At the top show “Question X / N” with a small progress chevron and a hint/lightbulb button that reveals a clue, never the answer. Make the question prominent, then show four large vertically stacked answer choices with A/B/C/D letter badges. Let the player select an answer, give clear correct/incorrect feedback, and provide a Next button at the bottom-right. After the last question, show a results view with the quiz title, a semicircular score gauge with green and orange arcs, percentage and encouraging feedback, plus Review, Try again, and New quiz controls. Review should expand each question and reveal the correct answer and explanation; Try again restarts, and New quiz shuffles a fresh set if available. Keep all visible copy in the user's language. Keep it mobile-first, responsive, keyboard-accessible, and fully functional; keep answers in quiz logic rather than revealing them before selection. Use inline CSS and JavaScript only, no network requests or external assets.`;
-  const cardSpec = { title: str({ max: 80 }), html: str({ req: true, min: 10, max: 120000 }), width: { type: 'int', min: 120, max: 800 }, height: { type: 'int', min: 80, max: 900 }, background: str({ max: 40, re: /^(#[0-9a-fA-F]{3,8}|transparent|[a-z]{3,20}|(rgb|hsl)a?\([0-9.,%\sdeg]+\))$/ }), interactive: { type: 'boolean' }, live: { type: 'boolean' } };
+  const cardSpec = { title: str({ max: 80 }), html: str({ req: true, min: 10, max: 120000 }), width: { type: 'int', min: 120, max: 800 }, height: { type: 'int', min: 80, max: 900 }, background: str({ max: 40, re: /^(#[0-9a-fA-F]{3,8}|transparent|[a-z]{3,20}|(rgb|hsl)a?\([0-9.,%\sdeg]+\))$/ }), interactive: { type: 'boolean' }, bar: { type: 'boolean', desc: 'false hides the top bar' }, ratio: str({ max: 20, desc: 'any width:height, e.g. 9:16' }), live: { type: 'boolean' } };
   const TOOLS = {
     command: { backend: 'router', on: () => true, spec: { line: str({ req: true, min: 1, max: 2000, desc: 'One command line, e.g.  python render.py   or   npm install canvas && node app.js' }) } },
     search_web: { backend: 'web', on: (c) => c.search, desc: 'Search the live internet for current news, weather, facts, or anything you do not know.', spec: { query: str({ req: true, min: 1, max: 200, desc: 'The search query' }) } },
@@ -1642,6 +1642,7 @@ async function startWeb() {
     card: { backend: 'ui', on: () => true, desc: 'Show a virtual card in chat. Use a complete self-contained HTML document with inline CSS and JavaScript. It runs in an isolated sandbox; external scripts are limited to cdnjs, jsdelivr, or unpkg; fetch/XHR/WebSocket are blocked.', spec: cardSpec },
     clickable_quiz_card: { backend: 'ui', on: () => true, desc: CLICKABLE_QUIZ_TOOL_PROMPT, spec: cardSpec },
     github_write: { backend: 'ui', on: () => true, desc: "Create or edit one file in the user's GitHub repository. The user approves it on a card after this call, so never claim it is already pushed. To edit, give old (exact unique text) and new. To create or rewrite, give content.", spec: { owner: str({ req: true, max: 40 }), repo: str({ req: true, max: 100 }), path: str({ req: true, max: 300 }), message: str({ req: true, max: 200 }), old: str({ max: 30000 }), new: str({ max: 30000 }), content: str({ max: 100000 }) } },
+    make_file: { backend: 'ui', on: () => true, desc: 'Give the user a downloadable file card: md, txt, json, csv, html, code or pdf (plain Latin text). Cannot make mp4 or other binary files.', spec: { name: str({ req: true, max: 100 }), content: str({ req: true, max: 100000 }) } },
     manage_personal_tools: { backend: 'ui', on: () => true, desc: 'Manage only user-created prompt tools: list, create, edit, or delete. A personal tool is a name and plain-language prompt, not executable code. Never modify built-in/system tools.', spec: { action: str({ req: true, enum: ['list', 'create', 'edit', 'delete'] }), tool_id: str({ max: 80 }), name: str({ max: 40 }), prompt: str({ max: 6000 }) } },
     // ---- internal tools: ONLY reachable through `command` ----
     list_files: { hidden: true, backend: 'termux', on: (c) => c.terminal, spec: { path: str({ max: 300 }) } },
@@ -2042,11 +2043,16 @@ Tools: you cannot run raw shell commands. ${restrictTools ? 'Only the tools expl
             : a.action === 'edit' ? `Updated personal tool "${nextName}". It can be selected with /${slug}.`
               : `Deleted personal tool "${target.name}". System tools were not changed.`;
         }
+        if (name === 'make_file') {
+          if (!/\.[a-z0-9]+$/i.test(a.name) || /\.(mp4|mp3|png|jpe?g|zip|docx|xlsx)$/i.test(a.name)) throw new Fixable('Unsupported file type.');
+          send('made', { name: a.name.replace(/[\\/]/g, '_'), content: a.content });
+          return `${a.name} is ready to download.`;
+        }
         if (name === 'github_write') {
           send('github_write', a);
           return 'Sent to the user for approval. It is not pushed yet.';
         }
-        const card = { id, title: a.title || '', html: a.html, width: a.width ?? 360, height: a.height ?? (name === 'clickable_quiz_card' ? 680 : 240), background: a.background || (name === 'clickable_quiz_card' ? '#0b0b0b' : '#ffffff'), interactive: a.interactive === true, live: a.live !== false };
+        const card = { id, title: a.title || '', html: a.html, width: a.width ?? 360, height: a.height ?? (name === 'clickable_quiz_card' ? 680 : 240), background: a.background || (name === 'clickable_quiz_card' ? '#0b0b0b' : '#ffffff'), interactive: a.interactive === true, bar: a.bar !== false, ratio: a.ratio, live: a.live !== false };
         send('card', card);
         let saved = '';
         if (features.cloud) {
