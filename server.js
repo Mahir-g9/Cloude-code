@@ -1643,6 +1643,7 @@ async function startWeb() {
     clickable_quiz_card: { backend: 'ui', on: () => true, desc: CLICKABLE_QUIZ_TOOL_PROMPT, spec: cardSpec },
     github_write: { backend: 'ui', on: () => true, desc: "Create or edit one file in the user's GitHub repository. The user approves it on a card after this call, so never claim it is already pushed. To edit, give old (exact unique text) and new. To create or rewrite, give content.", spec: { owner: str({ req: true, max: 40 }), repo: str({ req: true, max: 100 }), path: str({ req: true, max: 300 }), message: str({ req: true, max: 200 }), old: str({ max: 30000 }), new: str({ max: 30000 }), content: str({ max: 100000 }) } },
     make_file: { backend: 'ui', on: () => true, desc: 'Give the user a downloadable file card: md, txt, json, csv, html, code or pdf (plain Latin text). Cannot make mp4 or other binary files.', spec: { name: str({ req: true, max: 100 }), content: str({ req: true, max: 100000 }) } },
+    ask_user: { backend: 'ui', on: () => true, desc: 'Ask the user a question with tappable choices plus an Other box. After calling it, stop and wait; the answer arrives as the next user message.', spec: { question: str({ req: true, max: 300 }), options: { type: 'array', req: true, max: 6, items: str({ min: 1, max: 100 }) }, multiple: { type: 'boolean' } } },
     manage_personal_tools: { backend: 'ui', on: () => true, desc: 'Manage only user-created prompt tools: list, create, edit, or delete. A personal tool is a name and plain-language prompt, not executable code. Never modify built-in/system tools.', spec: { action: str({ req: true, enum: ['list', 'create', 'edit', 'delete'] }), tool_id: str({ max: 80 }), name: str({ max: 40 }), prompt: str({ max: 6000 }) } },
     // ---- internal tools: ONLY reachable through `command` ----
     list_files: { hidden: true, backend: 'termux', on: (c) => c.terminal, spec: { path: str({ max: 300 }) } },
@@ -2042,6 +2043,10 @@ Tools: you cannot run raw shell commands. ${restrictTools ? 'Only the tools expl
           return a.action === 'create' ? `Created personal tool "${nextName}". It can be selected with /${slug}.`
             : a.action === 'edit' ? `Updated personal tool "${nextName}". It can be selected with /${slug}.`
               : `Deleted personal tool "${target.name}". System tools were not changed.`;
+        }
+        if (name === 'ask_user') {
+          send('ask', a);
+          return 'Choices are shown. Stop now and wait for the next user message.';
         }
         if (name === 'make_file') {
           if (!/\.[a-z0-9]+$/i.test(a.name) || /\.(mp4|mp3|png|jpe?g|zip|docx|xlsx)$/i.test(a.name)) throw new Fixable('Unsupported file type.');

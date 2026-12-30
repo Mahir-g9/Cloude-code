@@ -466,6 +466,36 @@ async function fileAction(name, mode) {
     else { const a = document.createElement("a"); a.href = j.url; a.download = name; a.rel = "noopener"; document.body.append(a); a.click(); a.remove(); }
   } catch (e) { if (w) w.close(); toast(e.message); }
 }
+function askCard(a) {
+  const el = document.createElement("div");
+  el.style.cssText = "padding:14px;margin:8px 0;border:1px solid var(--border);border-radius:14px;background:var(--surface)";
+  el.innerHTML = `<strong></strong><div data-list></div><input data-other placeholder="Other..." maxlength="500" style="width:100%;margin:8px 0;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text)"><button type="button" class="primary-btn">Send</button>`;
+  el.querySelector("strong").textContent = a.question;
+  const picked = new Set();
+  for (const option of a.options || []) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "secondary-btn"; b.textContent = option;
+    b.style.cssText = "display:block;width:100%;margin-top:8px;text-align:left";
+    b.onclick = () => {
+      const on = !picked.has(option);
+      if (!a.multiple) { picked.clear(); el.querySelectorAll("[data-list] button").forEach((x) => { x.style.borderColor = ""; x.textContent = x.dataset.label; }); }
+      on ? picked.add(option) : picked.delete(option);
+      b.style.borderColor = on ? "var(--accent)" : "";
+      b.textContent = on ? "✓ " + option : option;
+    };
+    b.dataset.label = option;
+    el.querySelector("[data-list]").append(b);
+  }
+  el.querySelector(".primary-btn").onclick = () => {
+    if (state.busy) return toast("Wait for the reply to finish.");
+    const other = el.querySelector("[data-other]").value.trim();
+    const answer = [...picked, ...(other ? [other] : [])];
+    if (!answer.length) return toast("Choose an option or type one.");
+    $("message-input").value = answer.join(", ");
+    $("composer").requestSubmit();
+  };
+  return el;
+}
 function madeCard(f) {
   const el = document.createElement("div");
   el.style.cssText = "display:flex;align-items:center;gap:12px;padding:12px 14px;margin:8px 0;border:1px solid var(--border);border-radius:14px;background:var(--surface)";
@@ -1741,7 +1771,7 @@ function paintAssistant(content, msg, live = false) {
   setBody(p, msg.content || "", live);
   if (msg.extra) { setThink(p, msg.extra.thinking, msg.extra.thinkMs, false); if (!live) for (const t of msg.extra.tools) paintTool(p, t); }
   p.files.innerHTML = ""; for (const f of msg.files || []) p.files.append(fileCard(f));
-  p.cards.innerHTML = ""; for (const c of msg.extra?.cards || []) p.cards.append(buildCard(c)); for (const f of msg.extra?.made || []) p.cards.append(madeCard(f));
+  p.cards.innerHTML = ""; for (const c of msg.extra?.cards || []) p.cards.append(buildCard(c)); for (const f of msg.extra?.made || []) p.cards.append(madeCard(f)); for (const a of msg.extra?.asks || []) p.cards.append(askCard(a));
   p.notes.innerHTML = ""; for (const n of msg.extra?.notes || []) addMemNote(p, n);
   if (!live && msg.content) addActions(content, msg);
   return p;
@@ -1994,6 +2024,7 @@ const PROVIDER_TOOL_DEFS = [
   { name: "manage_personal_tools", description: "Manage only user-created prompt tools. You may list, create, edit, or delete personal tools; never modify built-in/system tools. A personal tool is a name and plain-language prompt, not executable code.", parameters: { type: "object", properties: { action: { type: "string", enum: ["list", "create", "edit", "delete"] }, tool_id: { type: "string" }, name: { type: "string" }, prompt: { type: "string" } }, required: ["action"] } },
   { name: "github_write", description: "Create or edit one file in the user's GitHub repository (commits and pushes). The user approves each change on a card. To edit, read the file first and give old (exact unique text) and new. To create or rewrite a file, give content.", parameters: { type: "object", properties: { owner: { type: "string" }, repo: { type: "string" }, path: { type: "string" }, message: { type: "string" }, old: { type: "string" }, new: { type: "string" }, content: { type: "string" } }, required: ["owner", "repo", "path", "message"] } },
   { name: "make_file", description: "Give the user a downloadable file card: md, txt, json, csv, html, code or pdf (content is plain Latin text). Cannot make mp4 or other binary files.", parameters: { type: "object", properties: { name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"] } },
+  { name: "ask_user", description: "Ask the user a question with tappable choices plus an Other box. After calling it, stop and wait; the answer arrives as the next user message.", parameters: { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "string" } }, multiple: { type: "boolean" } }, required: ["question", "options"] } },
   { name: "add_skill", description: "Add a user-provided reusable skill instruction. It is stored in this browser and, when available, the user's Puter file storage. Ask before saving instructions the user did not request.", parameters: { type: "object", properties: { name: { type: "string" }, content: { type: "string" } }, required: ["name", "content"] } }
 ].map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
 const PROVIDER_TOOL_BY_SELECTION = {
@@ -2326,6 +2357,12 @@ async function runProviderTool(call, context) {
     return `The ${name === "clickable_quiz_card" ? "clickable quiz" : "virtual card"} is now displayed in the chat.`;
   }
   if (name === "github_write") return githubWrite(args);
+  if (name === "ask_user") {
+    const options = (Array.isArray(args.options) ? args.options : []).map((o) => String(o).slice(0, 100)).slice(0, 6);
+    if (!args.question || !options.length) throw new Error("Give a question and options.");
+    context.onEvent("ask", { question: String(args.question).slice(0, 300), options, multiple: args.multiple === true });
+    return "Choices are shown. Stop now and wait for the user's next message.";
+  }
   if (name === "make_file") {
     const file = { name: String(args.name || "").replace(/[\\/]/g, "_").slice(0, 100), content: String(args.content ?? "") };
     if (!/\.[a-z0-9]+$/i.test(file.name) || /\.(mp4|mp3|png|jpe?g|zip|docx|xlsx)$/i.test(file.name)) throw new Error("Unsupported file type.");
@@ -2555,6 +2592,7 @@ $("composer").addEventListener("submit", async (event) => {
       } else if (ev === "approval") { showApproval(p, d); setStatus(p, "Waiting for your approval…"); area.scrollTop = area.scrollHeight; }
       else if (ev === "approval_end") { endApproval(p, d); setStatus(p, "Working…"); }
       else if (ev === "card") { asst.extra.cards.push(d); p.cards.append(buildCard(d)); area.scrollTop = area.scrollHeight; }
+      else if (ev === "ask") { (asst.extra.asks ||= []).push(d); p.cards.append(askCard(d)); area.scrollTop = area.scrollHeight; }
       else if (ev === "made") { (asst.extra.made ||= []).push(d); p.cards.append(madeCard(d)); area.scrollTop = area.scrollHeight; }
       else if (ev === "personal_tools") applyPersonalToolsEvent(d);
       else if (ev === "github_write") githubWrite(d).then(toast, (e) => toast(e.message));
@@ -2588,7 +2626,7 @@ $("composer").addEventListener("submit", async (event) => {
       if (thinkingStillOpen(asst)) asst.extra.thinkDone = true;
       if (!asst.content.trim() && asst.files.length) asst.content = "Saved to your files: " + asst.files.map((f) => f.name).join(", ");
       if (!asst.files.length) delete asst.files;
-      const keep = asst.content.trim().length > 0 || asst.files.length > 0 || asst.extra.cards.length > 0 || asst.extra.made?.length > 0;
+      const keep = asst.content.trim().length > 0 || asst.files.length > 0 || asst.extra.cards.length > 0 || asst.extra.made?.length > 0 || asst.extra.asks?.length > 0;
       if (!keep) { chat.messages = chat.messages.filter((m) => m !== asst); state.messages = chat.messages; }
       if (p) { setStatus(p, null); if (keep) { const c = p.body.parentElement; setBody(p, asst.content, false); setThink(p, asst.extra.thinking, asst.extra.thinkMs, false); addActions(c, asst); } else renderMessages(); }
       chat.updated_at = Date.now();
