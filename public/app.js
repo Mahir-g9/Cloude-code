@@ -555,11 +555,13 @@ async function loadFiles() {
     renderFilesList();
   } catch {}
 }
+let filesShown = 3;
 function renderFilesList() {
   const list = $("files-list"); if (!list) return;
   list.innerHTML = "";
   if (!state.files.length) { list.innerHTML = `<p class="note">No files yet. When the AI makes a video, page or document, it shows up here.</p>`; return; }
-  for (const f of state.files) {
+  const latest = [...state.files].sort((a, b) => new Date(b.created_at || b.expires_at || 0) - new Date(a.created_at || a.expires_at || 0));
+  for (const f of latest.slice(0, filesShown)) {
     const row = fileCard(f); row.classList.add("in-settings");
     const del = document.createElement("button");
     del.type = "button"; del.className = "fc-del"; del.title = "Delete"; del.setAttribute("aria-label", "Delete " + f.name); del.innerHTML = ico("trash-can");
@@ -574,6 +576,13 @@ function renderFilesList() {
     });
     row.querySelector(".fc-actions").append(del);
     list.append(row);
+  }
+  if (latest.length > filesShown) {
+    const more = document.createElement("button");
+    more.type = "button"; more.className = "secondary-btn";
+    more.textContent = `Show more (${latest.length - filesShown} left)`;
+    more.onclick = () => { filesShown += 10; renderFilesList(); };
+    list.append(more);
   }
 }
 async function getToken() {
@@ -1231,6 +1240,54 @@ function addCustomProviderModel() {
   if (mode === "gemini") providerPrefs.geminiEnabledModels = selectedIdsForProvider(mode);
   else profile.enabledModels = selectedIdsForProvider(mode, profile);
   saveProviderPrefs(); renderProviderAlbum(); syncProviderUI();
+}
+function setupSettingsMenu() {
+  const card = document.querySelector("#settings-modal .settings-card");
+  const head = card.querySelector(".modal-head");
+  const extra = card.querySelector(".settings-extra");
+  const [ai, memory, files, tools, diag] = extra.querySelectorAll(".settings-section");
+  const logout = $("logout-btn"), github = logout.previousElementSibling;
+  const pages = [
+    ["Profile", "user", [$("profile-name").closest(".field"), $("save-profile")]],
+    ["Usage", "chart-simple", [card.querySelector(".usage-block")]],
+    ["AI provider", "microchip", [ai]],
+    ["Memory", "brain", [memory]],
+    ["My files", "folder", [files]],
+    ["Tools", "screwdriver-wrench", [tools]],
+    ["Diagnostics", "stethoscope", [diag]],
+    ["Connect", "plug", [github]],
+    ["Danger zone", "triangle-exclamation", [logout]]
+  ];
+  const body = document.createElement("div"); body.className = "set-body";
+  const shade = document.createElement("div"); shade.className = "set-shade";
+  const menu = document.createElement("nav"); menu.className = "set-menu";
+  const burger = document.createElement("button");
+  burger.type = "button"; burger.className = "icon-btn"; burger.setAttribute("aria-label", "Menu");
+  burger.innerHTML = ico("bars");
+  head.prepend(burger);
+  const toggle = (open) => { shade.classList.toggle("open", open); menu.classList.toggle("open", open); };
+  const show = (index) => {
+    body.querySelectorAll(".set-page").forEach((p, i) => p.classList.toggle("hidden", i !== index));
+    menu.querySelectorAll("button").forEach((b, i) => b.classList.toggle("active", i === index));
+    $("settings-title").textContent = pages[index][0];
+    body.scrollTop = 0;
+    toggle(false);
+  };
+  pages.forEach(([name, icon, nodes], index) => {
+    const page = document.createElement("div"); page.className = "set-page";
+    page.append(...nodes); body.append(page);
+    const item = document.createElement("button");
+    item.type = "button"; item.innerHTML = `${ico(icon)} <span>${name}</span>`;
+    if (name === "Danger zone") item.classList.add("danger");
+    item.onclick = () => show(index);
+    menu.append(item);
+  });
+  extra.remove();
+  card.append(body, shade, menu);
+  burger.onclick = () => toggle(true);
+  shade.onclick = () => toggle(false);
+  $("settings-close").addEventListener("click", () => { filesShown = 3; renderFilesList(); show(0); });
+  show(0);
 }
 function setupSettingsPanel() {
   const wrap = document.createElement("div");
@@ -2875,7 +2932,7 @@ function closeSidebar() { $("sidebar").classList.remove("open"); }
 async function init() {
   try { state.providerSkills = JSON.parse(localStorage.getItem("cc_provider_skills_v1") || "[]").filter((s) => typeof s?.name === "string" && typeof s?.content === "string").slice(0, 30); }
   catch { state.providerSkills = []; }
-  decorateStaticUI(); setupComposer(); setupSettingsPanel(); setupGitHubSettings(); setupAttachmentUI(); syncProviderUI();
+  decorateStaticUI(); setupComposer(); setupSettingsPanel(); setupGitHubSettings(); setupSettingsMenu(); setupAttachmentUI(); syncProviderUI();
   try {
     const response = await fetch("/api/config", { cache: "no-store" });
     const config = await response.json();
