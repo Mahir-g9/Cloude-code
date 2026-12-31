@@ -2206,7 +2206,33 @@ function providerCandidates() {
   const cooling = models.filter((m) => !active.includes(m));
   return [...active, ...cooling];
 }
+function thoughtBox() {
+  const start = Date.now();
+  let box, body;
+  return {
+    add(text) {
+      if (!box) {
+        const content = [...document.querySelectorAll(".message-row.assistant .message-content")].pop();
+        if (!content) return;
+        box = document.createElement("details");
+        box.style.cssText = "margin:4px 0 8px;opacity:.7;font-size:.9em";
+        box.innerHTML = "<summary>Thinking…</summary><div style='white-space:pre-wrap;padding:6px 0 0 10px'></div>";
+        body = box.lastChild;
+        content.before(box);
+      }
+      body.textContent += text;
+    },
+    done() {
+      if (box && !box.dataset.done) {
+        box.dataset.done = "1";
+        box.firstChild.textContent = "Thought for " + ((Date.now() - start) / 1000).toFixed(1) + "s";
+      }
+    }
+  };
+}
 async function readProviderSSE(response, signal, onText) {
+  const think = thoughtBox();
+  let inThought = false, closed = false;
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = "", content = "", calls = new Map();
   const accept = (line) => {
@@ -2217,7 +2243,15 @@ async function readProviderSSE(response, signal, onText) {
     try { event = JSON.parse(data); } catch { return; }
     if (event.error) throw Object.assign(new Error(event.error.message || "Provider stream failed."), { status: event.error.status || response.status });
     const delta = event.choices?.[0]?.delta;
-    if (typeof delta?.content === "string") { content += delta.content; onText(delta.content); }
+    if (typeof delta?.content === "string") {
+      const flag = delta.extra_content?.google?.thought === true;
+      for (const piece of delta.content.split(/(<\/?thought>)/)) {
+        if (piece === "<thought>") inThought = true;
+        else if (piece === "</thought>") { inThought = false; closed = true; }
+        else if (piece && (inThought || (flag && !closed))) think.add(piece);
+        else if (piece) { think.done(); content += piece; onText(piece); }
+      }
+    }
     for (const part of delta?.tool_calls || []) {
       let ix = Number(part.index) || 0;
       let call = calls.get(ix);
@@ -2248,6 +2282,7 @@ async function readProviderSSE(response, signal, onText) {
       for (const line of lines) accept(line);
     }
     if (buffer) accept(buffer);
+    think.done();
   } catch (e) {
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     throw e;
@@ -2268,7 +2303,7 @@ async function oneProviderAttempt(model, messages, signal, onEvent, toolDefiniti
   const url = `${normalizeProviderBaseUrl(config.baseUrl)}/chat/completions`;
   const request = (stream) => fetch(url, {
     method: "POST", headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json", Accept: stream ? "text/event-stream" : "application/json" },
-    body: JSON.stringify({ model: model.id, messages, stream, tools: toolDefinitions, tool_choice: "auto" }),
+    body: JSON.stringify({ model: model.id, messages, stream, tools: toolDefinitions, tool_choice: "auto", ...(url.includes("generativelanguage.googleapis.com") ? { extra_body: { google: { thinking_config: { include_thoughts: true } } } } : {}) }),
     signal
   });
   let response = await request(true);
