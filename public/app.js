@@ -2219,15 +2219,20 @@ async function readProviderSSE(response, signal, onText) {
     const delta = event.choices?.[0]?.delta;
     if (typeof delta?.content === "string") { content += delta.content; onText(delta.content); }
     for (const part of delta?.tool_calls || []) {
-      const ix = Number(part.index) || 0;
+      let ix = Number(part.index) || 0;
       let call = calls.get(ix);
+      if (call && part.id && call.id !== part.id) {
+        ix = [...calls.values()].findIndex((c) => c.id === part.id);
+        call = calls.get(ix);
+        if (!call) ix = calls.size;
+      }
       if (!call) { call = { id: part.id || uuid(), type: "function", function: { name: "", arguments: "" } }; calls.set(ix, call); }
       for (const [key, value] of Object.entries(part)) {
         if (key === "index") continue;
         if (key === "function") {
           for (const [functionKey, functionValue] of Object.entries(value || {})) {
-            if (functionKey === "name" || functionKey === "arguments") call.function[functionKey] += functionValue;
-            else call.function[functionKey] = functionValue;
+            if (functionKey === "arguments") call.function.arguments += functionValue || "";
+            else if (functionValue) call.function[functionKey] = functionValue;
           }
         } else if (value !== undefined) call[key] = value;
       }
